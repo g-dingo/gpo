@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE repositories SYSTEM "https://www.gentoo.org/dtd/repositories.dtd">
+<repositories version="1.0">
+  <repo quality="core" status="official">
+    <name>gentoo</name>
+    <description>Test master</description>
+    <homepage>https://example.org/retired</homepage>
+    <source type="git">https://example.org/retired.git</source>
+    <source type="git">https://example.org/gentoo.git</source>
+    <source type="git">git@example.org:gentoo.git</source>
+    <feed>http://127.0.0.1:9/nonfeed</feed>
+  </repo>
+  <repo status="unofficial">
+    <name>gone</name>
+    <description>Unavailable test repository</description>
+    <source type="git">https://example.org/gone.git</source>
+  </repo>
+  <repo status="unofficial">
+    <name>unselected</name>
+    <source type="git">https://example.org/unselected.git</source>
+  </repo>
+</repositories>

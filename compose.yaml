@@ -1,0 +1,103 @@
+name: portage-index
+
+x-app: &app
+  build: .
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-search: &search
+  TYPESENSE_HOST: typesense
+  TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-local-gpo-dev-key}
+  GPO_COLLECTION: ${GPO_COLLECTION:-gpo_packages}
+
+services:
+  typesense:
+    image: typesense/typesense:30.2
+    restart: unless-stopped
+    command: ["--data-dir=/data", "--enable-cors=false", "--thread-pool-size=16"]
+    environment:
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-local-gpo-dev-key}
+    volumes: [search:/data]
+    networks: [backend]
+
+  sync:
+    <<: *app
+    command: ["gpo-job", "sync"]
+    environment:
+      GPO_REPOS: ${GPO_REPOS:-gentoo guru}
+      GPO_XML: ${GPO_XML:-}
+      GPO_CUSTOM_OVERLAYS: /etc/gpo-custom-overlays.json
+      GPO_HISTORY: ${GPO_HISTORY:-1}
+      GPO_RSYNC: ${GPO_RSYNC:-0}
+      GPO_JOBS: ${GPO_JOBS:-4}
+      GPO_SYNC_TIMEOUT: ${GPO_SYNC_TIMEOUT:-900}
+      GPO_CONNECT_TIMEOUT: ${GPO_CONNECT_TIMEOUT:-45}
+      GPO_FEED_TIMEOUT: ${GPO_FEED_TIMEOUT:-15}
+      GPO_CHECK_TIMEOUT: ${GPO_CHECK_TIMEOUT:-15}
+      GPO_STALL_TIMEOUT: ${GPO_STALL_TIMEOUT:-240}
+      GPO_KEEP_GOING: ${GPO_KEEP_GOING:-auto}
+    volumes:
+      - repositories:/state
+      - type: bind
+        source: ${GPO_CUSTOM_OVERLAYS:-./custom-overlays.json}
+        target: /etc/gpo-custom-overlays.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+  scan:
+    <<: *app
+    depends_on:
+      sync: {condition: service_completed_successfully}
+    command: ["gpo-job", "scan"]
+    environment:
+      # Use the selected repositories in /state/registry.json, including custom ones.
+      GPO_SCAN_JOBS: ${GPO_SCAN_JOBS:-4}
+      GPO_GENERATE: ${GPO_GENERATE:-auto}
+      GPO_KEEP_GOING: ${GPO_KEEP_GOING:-auto}
+    network_mode: none
+    volumes: [repositories:/state:ro, snapshots:/output]
+    pids_limit: 256
+    tmpfs: [/tmp]
+
+  index:
+    <<: *app
+    depends_on:
+      typesense: {condition: service_started}
+      scan: {condition: service_completed_successfully}
+    command: ["gpo-job", "index"]
+    environment: *search
+    volumes: [snapshots:/output]
+    networks: [backend]
+
+  web:
+    <<: *app
+    depends_on:
+      index: {condition: service_completed_successfully}
+    environment:
+      <<: *search
+      GPO_LISTEN: 0.0.0.0
+      GPO_PUBLIC_URL: ${GPO_PUBLIC_URL:-http://127.0.0.1:${GPO_PORT:-8080}}
+      GPO_REGISTRY: /state/registry.json
+      GPO_ISSUES: /output/issues.json
+      GPO_LOG_FILE: /logs/logs.txt
+    ports: ["127.0.0.1:${GPO_PORT:-8080}:8080"]
+    volumes: [repositories:/state:ro, snapshots:/output:ro, logs:/logs]
+    networks: [backend, default]
+    restart: unless-stopped
+    read_only: true
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+networks:
+  backend: {internal: true}
+  default: {}
+volumes:
+  search: {}
+  repositories: {}
+  snapshots: {}
+  logs: {}

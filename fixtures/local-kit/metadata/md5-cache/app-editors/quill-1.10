@@ -1,0 +1,10 @@
+DEFINED_PHASES=-
+DESCRIPTION=Small editor with Markdown support
+EAPI=8
+HOMEPAGE=https://example.org/quill
+IUSE=markdown
+KEYWORDS=~amd64
+LICENSE=MIT
+RDEPEND=dev-libs/ink
+SLOT=0/1
+_md5_=07407764a6d5594e99d5c0deeee94b6f

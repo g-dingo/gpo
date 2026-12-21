@@ -1,0 +1,4 @@
+Title: Example repository update
+Posted: 2026-01-03
+
+A <test> news item.

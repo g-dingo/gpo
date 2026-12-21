@@ -1,0 +1,11 @@
+/build/
+/parser/target/
+/state/
+/output/
+.env
+CMakeUserPresets.json
+*.jsonl
+*.part-*
+__pycache__/
+/refresh.log
+/logs*.txt

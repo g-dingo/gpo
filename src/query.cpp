@@ -1,0 +1,460 @@
+#include "app.hpp"
+#include <algorithm>
+#include <charconv>
+#include <cctype>
+#include <ctime>
+#include <iterator>
+
+namespace gpo {
+bool selected(const Query& args, const string& key, const string& value) {
+    auto [first, last] = args.equal_range(key);
+    return std::any_of(first, last, [&](const auto& pair) { return pair.second == value; });
+}
+
+bool matches(const Query& args, const string& key, const string& value) {
+    return (!args.contains(key) || selected(args, key, value)) && !selected(args, "exclude_" + key, value);
+}
+
+const Params issue_causes{{"sync", "Sync failures"},
+                          {"feed", "Feeds"},
+                          {"history", "History and dates"},
+                          {"empty", "Empty overlays"},
+                          {"repository", "Repository setup"},
+                          {"masters", "Missing masters"},
+                          {"profile", "Profiles"},
+                          {"missing-cache", "Missing cache"},
+                          {"stale-cache", "Stale cache"},
+                          {"path", "Invalid paths"},
+                          {"read", "Unreadable ebuilds"},
+                          {"keywords", "Other keyword issues"},
+                          {"keyword-conflict", "Conflicting KEYWORDS"},
+                          {"eapi", "EAPI"},
+                          {"eclass", "Eclasses"},
+                          {"dependencies", "Dependencies"},
+                          {"python", "Python compatibility"},
+                          {"metadata", "Metadata"},
+                          {"generation", "Metadata generation"},
+                          {"other", "Other"}};
+const Params issue_outcomes{{"skipped", "Skipped"},        {"partial", "Partial"},
+                            {"indexed", "Indexed"},        {"adapted", "Adapted"},
+                            {"reused", "Reused checkout"}, {"feed", "Feed unavailable"},
+                            {"cached", "Cached dates"},    {"undated", "No dates"},
+                            {"omitted", "Dates omitted"},  {"other", "Other"}};
+
+string architecture(const string& keyword) {
+    return keyword.starts_with('~') || keyword.starts_with('-') ? keyword.substr(1) : keyword;
+}
+
+static const Params fields{
+    {"flag", "flags"}, {"repo", "repo"}, {"category", "category"}, {"arch", "arch"}, {"dep", "deps"}};
+
+static bool filter_key(const string& key) {
+    return fields.contains(key) || (key.starts_with("exclude_") && fields.contains(key.substr(8))) ||
+           key == "exclude_kind" || key == "exclude_source" || key == "exclude_cause";
+}
+
+string encode(string_view v) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    string out;
+    for (unsigned char c : v) {
+        if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~')
+            out += c;
+        else {
+            out += '%';
+            out += digits[c >> 4];
+            out += digits[c & 15];
+        }
+    }
+    return out;
+}
+
+string url(const string& path, const Query& p) {
+    string out = path;
+    bool first = true;
+    for (const auto& [key, val] : p) {
+        if (val.empty())
+            continue;
+        out += first ? '?' : '&';
+        first = false;
+        out += encode(key) + '=' + encode(val);
+    }
+    return out;
+}
+
+// Only record public navigation parameters. Never copy arbitrary query strings,
+// authorization headers, cookies, or credentials from absolute request URIs.
+string access_target(string_view target) {
+    if (!target.starts_with('/') || target.starts_with("//"))
+        return "[invalid target]";
+    const auto split = target.find('?');
+    string out(target.substr(0, split));
+    if (split != string_view::npos) {
+        target.remove_prefix(split + 1);
+        bool first = true;
+        while (!target.empty()) {
+            auto end = target.find('&');
+            auto pair = target.substr(0, end);
+            auto key = pair.substr(0, pair.find('='));
+            if (filter_key(string(key)) || key == "q" || key == "sort" || key == "kind" || key == "page" ||
+                key == "cause" || key == "outcome" || key == "cycle_arch" || key == "atom" ||
+                key == "download" || key == "source" || key == "status") {
+                out += first ? '?' : '&';
+                first = false;
+                out += pair;
+            }
+            if (end == string_view::npos)
+                break;
+            target.remove_prefix(end + 1);
+        }
+    }
+    if (out.size() > 1024) {
+        out.resize(1024);
+        out += "...";
+    }
+    for (char& ch : out)
+        if (static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) >= 127 || ch == '"')
+            ch = '_';
+    return out;
+}
+
+static string decode(string_view in, bool form = true) {
+    string out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        unsigned char c = in[i];
+        if (c == '%') {
+            if (i + 2 >= in.size() || !std::isxdigit((unsigned char)in[i + 1]) ||
+                !std::isxdigit((unsigned char)in[i + 2]))
+                throw ClientError(400, "Invalid URL encoding.");
+            unsigned int n{};
+            std::from_chars(in.data() + i + 1, in.data() + i + 3, n, 16);
+            c = static_cast<unsigned char>(n);
+            i += 2;
+        } else if (form && c == '+')
+            c = ' ';
+        if (c < 32 || c == 127)
+            throw ClientError(400, "Invalid control character.");
+        out += static_cast<char>(c);
+    }
+    if (!valid_utf8(out))
+        throw ClientError(400, "Invalid UTF-8.");
+    return out;
+}
+
+static bool component(const string& s) {
+    return !s.empty() && s.size() <= 150 && s != "." && s != ".." &&
+           std::all_of(s.begin(), s.end(), [](unsigned char c) {
+               return std::isalnum(c) || c == '+' || c == '-' || c == '_' || c == '.';
+           });
+}
+string category_path(const string& category) {
+    // The top-level directory names are reserved for site navigation.
+    if (!component(category) || (!category.contains('-') && category != "virtual"))
+        return {};
+    return "/" + encode(category);
+}
+
+bool valid_atom(const string& s) {
+    auto cut = s.find('/');
+    return cut != string::npos && component(s.substr(0, cut)) && component(s.substr(cut + 1));
+}
+
+static bool valid_filter(const string& key, const string& value) {
+    if (key == "dep")
+        return valid_atom(value);
+    if (key == "arch") {
+        auto arch = architecture(value);
+        return component(arch) && std::isalnum(static_cast<unsigned char>(arch.front()));
+    }
+    if (key == "cause")
+        return issue_causes.contains(value);
+    if (key == "kind")
+        return value == "invalid" || value == "unavailable" || value == "compatibility";
+    if (key == "source")
+        return value == "layman" || value == "custom";
+    return component(value);
+}
+
+static void add_filters(Query& args, const string& key, string_view values, size_t& count) {
+    const auto name = key.starts_with("exclude_") ? key.substr(8) : key;
+    // Accept repeated form controls and comma-separated lists in bookmarked URLs.
+    for (;;) {
+        const auto comma = values.find(',');
+        auto part = values.substr(0, comma);
+        while (part.starts_with(' '))
+            part.remove_prefix(1);
+        while (part.ends_with(' '))
+            part.remove_suffix(1);
+        string value(part);
+        if (!valid_filter(name, value))
+            throw ClientError(400, "Invalid filter value.");
+        if (key == "exclude_arch")
+            value = architecture(value);
+        if (key == "arch" && !selected(args, key, value)) {
+            // One state per architecture. The last positive choice wins.
+            std::erase_if(args, [&](const auto& pair) {
+                return pair.first == "arch" && architecture(pair.second) == architecture(value);
+            });
+        }
+        if (!selected(args, key, value)) {
+            if (++count > 48)
+                throw ClientError(400, "Too many filter values.");
+            args.emplace(key, value);
+        }
+        if (comma == string_view::npos)
+            break;
+        values.remove_prefix(comma + 1);
+    }
+}
+
+static string package_filters(const Query& args) {
+    string filters;
+    auto append = [&](const string& clause) {
+        if (!filters.empty())
+            filters += " && ";
+        filters += clause;
+    };
+    for (const auto& [key, field] : fields) {
+        for (bool exclude : {false, true}) {
+            const auto [first, last] = args.equal_range(exclude ? "exclude_" + key : key);
+            if (first == last)
+                continue;
+            // Each required array element must occur on the same ebuild.
+            // Scalar fields accept alternatives. Exclusions reject any listed value.
+            const bool all = !exclude && key != "repo" && key != "category";
+            string list;
+            for (auto it = first; it != last; ++it) {
+                const auto quoted = "`" + it->second + "`";
+                if (exclude && key == "arch") {
+                    if (!list.empty())
+                        list += ',';
+                    list += quoted + ",`~" + it->second + "`,`-" + it->second + "`";
+                    continue;
+                }
+                if (all) {
+                    append(field + ":=" + quoted);
+                } else {
+                    if (!list.empty())
+                        list += ',';
+                    list += quoted;
+                }
+            }
+            if (!list.empty()) {
+                if ((exclude && key == "arch") || std::next(first) != last)
+                    list = "[" + list + "]";
+                append(field + (exclude ? ":!=" : ":=") + list);
+            }
+        }
+    }
+    return filters;
+}
+
+Plan plan(string_view target, const string& collection) {
+    if (target.empty() || target[0] != '/' || target.size() > 4096)
+        throw ClientError(400, "Invalid request target.");
+    Plan p;
+    auto split = target.find('?');
+    p.path = decode(target.substr(0, split), false);
+    p.has_query = split != string_view::npos;
+    if (p.path.size() > 1 && p.path.back() == '/')
+        p.path.pop_back();
+    p.now = std::time(nullptr);
+    p.api = p.path.starts_with("/api/") || p.path == "/healthz";
+    auto query = split == string_view::npos ? string_view() : target.substr(split + 1);
+    size_t filter_count = 0;
+    while (!query.empty()) {
+        auto sep = query.find('&');
+        auto pair = query.substr(0, sep);
+        auto eq = pair.find('=');
+        if (eq != string_view::npos) {
+            auto k = decode(pair.substr(0, eq)), v = decode(pair.substr(eq + 1));
+            if (v.size() > 300)
+                throw ClientError(400, "Search parameter is too long.");
+            if (v.empty()) {
+                p.empty_filter |= filter_key(k);
+            } else if (filter_key(k)) {
+                add_filters(p.args, k, v, filter_count);
+            } else {
+                p.args.erase(k);
+                p.args.emplace(k, v);
+            }
+        }
+        if (sep == string_view::npos)
+            break;
+        query.remove_prefix(sep + 1);
+    }
+    // Exclusions win, including all three spellings of a keyword.
+    std::erase_if(p.args, [&](const auto& arg) {
+        if (arg.first == "arch")
+            return selected(p.args, "exclude_arch", architecture(arg.second));
+        return (fields.contains(arg.first) || arg.first == "cause") &&
+               selected(p.args, "exclude_" + arg.first, arg.second);
+    });
+    if (p.path == "/" && p.args.contains("cycle_arch")) {
+        // A native submit button advances one row and preserves the other
+        // controls. Redirect to a bookmarkable URL so reloading is idempotent.
+        const string arch = param(p.args, "cycle_arch");
+        if (!valid_filter("arch", arch) || architecture(arch) != arch)
+            throw ClientError(400, "Invalid architecture.");
+        const bool excluded = selected(p.args, "exclude_arch", arch);
+        const bool testing = selected(p.args, "arch", "~" + arch);
+        const bool stable = selected(p.args, "arch", arch);
+        const bool disabled = selected(p.args, "arch", "-" + arch);
+        std::erase_if(p.args, [&](const auto& item) {
+            return (item.first == "arch" || item.first == "exclude_arch") &&
+                   architecture(item.second) == arch;
+        });
+        if (!excluded) {
+            if (filter_count >= 48 && !testing && !stable && !disabled)
+                throw ClientError(400, "Too many filter values.");
+            p.args.emplace(disabled ? "exclude_arch" : "arch", disabled || testing ? arch
+                                                               : stable            ? "-" + arch
+                                                                                   : "~" + arch);
+        }
+        p.args.erase("page");
+        p.args.erase("cycle_arch");
+        p.empty_filter = true;
+    }
+    if (p.path == "/search.js" || p.path == "/style.css" || p.path == "/blocks.svg" ||
+        p.path == "/favicon.svg") {
+        p.asset = true;
+        return p;
+    }
+    if (p.path == "/newest") {
+        p.args.erase("sort");
+        p.args.emplace("sort", "updated");
+        return p;
+    }
+    if (p.path == "/about")
+        return p;
+    const auto base = "/collections/" + collection;
+    if (p.path == "/healthz") {
+        p.target = base;
+        return p;
+    }
+    if (p.path.starts_with("/ebuild/")) {
+        auto id = p.path.substr(8);
+        if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != string::npos)
+            throw ClientError(404, "Ebuild not found.");
+        p.source = true;
+        p.target = base + "/documents/" + id;
+        return p;
+    }
+    if (auto page = param(p.args, "page"); !page.empty()) {
+        auto [end, ec] = std::from_chars(page.data(), page.data() + page.size(), p.page);
+        if (ec != std::errc{} || end != page.data() + page.size() || p.page < 1 || p.page > 100000)
+            throw ClientError(400, "Invalid page.");
+    }
+    if (p.path == "/news" || p.path == "/glsa" || p.path == "/issues") {
+        if (p.path == "/issues") {
+            auto k = param(p.args, "kind");
+            if (!k.empty() && !valid_filter("kind", k))
+                throw ClientError(400, "Invalid issue type.");
+            if (p.args.contains("cause") && !issue_causes.contains(param(p.args, "cause")))
+                throw ClientError(400, "Invalid issue cause.");
+            if (p.args.contains("outcome") && !issue_outcomes.contains(param(p.args, "outcome")))
+                throw ClientError(400, "Invalid issue outcome.");
+        }
+        p.directory = p.path.substr(1);
+        p.limit = 25;
+        return p;
+    }
+    if (p.path == "/browse")
+        p.directory = "category";
+    else if (p.path == "/use")
+        p.directory = "flags";
+    else if (p.path == "/overlays") {
+        auto source = param(p.args, "source");
+        if (!source.empty() && !valid_filter("source", source))
+            throw ClientError(400, "Invalid overlay source.");
+        auto status = param(p.args, "status");
+        if (!status.empty() && status != "listed" && status != "indexed")
+            throw ClientError(400, "Invalid overlay status.");
+        p.directory = "repo";
+    } else if (p.path == "/api/package" || (!p.api && valid_atom(p.path.substr(1)))) {
+        auto key = p.api ? param(p.args, "atom") : p.path.substr(1);
+        if (!valid_atom(key))
+            throw ClientError(400, "Expected category/package.");
+        p.detail = true;
+        p.args.erase("atom");
+        p.args.emplace("atom", key);
+        p.limit = 50;
+    } else if (p.path != "/" && p.path != "/api/search") {
+        p.category_path = category_path(p.path.substr(1));
+        if (!p.api && !p.category_path.empty()) {
+            p.args.erase("category");
+            p.args.emplace("category", p.path.substr(1));
+            p.path = "/";
+        } else
+            throw ClientError(404, "Page not found.");
+    }
+    string q = param(p.args, "q", "*");
+    Params ts{{"q", q},
+              {"query_by", "name,atom,description"},
+              {"query_by_weights", "9,6,1"},
+              {"page", std::to_string(p.page)},
+              {"per_page", std::to_string(p.limit)},
+              {"highlight_fields", "none"},
+              {"drop_tokens_threshold", "0"}};
+    p.grouped = p.directory.empty() && !p.detail;
+    if (p.grouped) {
+        ts["group_by"] = "atom";
+        ts["group_limit"] = "1";
+    }
+    if (p.detail) {
+        ts["q"] = "*";
+        ts["filter_by"] = "atom:=`" + param(p.args, "atom") + "`";
+        ts["sort_by"] = "rank:desc,added:desc";
+        ts["exclude_fields"] = "source";
+    } else if (!p.directory.empty()) {
+        ts["q"] = "*";
+        ts["page"] = "1";
+        ts["per_page"] = "0";
+        ts["facet_by"] = p.directory;
+        ts["max_facet_values"] = "30000";
+        ts["facet_strategy"] = "exhaustive";
+        p.limit = 60;
+    } else {
+        string filters = package_filters(p.args);
+        if (!filters.empty())
+            ts["filter_by"] = filters;
+        ts["include_fields"] = "id,name,atom,category,repo,description,keywords,version,added,updated,"
+                               "first_seen,last_updated,date_source,live,masked,partial,keyword_conflict";
+        ts["facet_by"] = "repo,category,arch,flags,atom";
+        ts["max_facet_values"] = "64";
+        ts["facet_strategy"] = "exhaustive";
+        // An ebuild has a single category and overlay. When either has
+        // been selected, retrieve the other available options for that
+        // control with every *other* filter still applied.
+        auto choices = [&](const string& key) -> string {
+            if (p.api || !p.args.contains(key))
+                return {};
+            auto other = p.args;
+            other.erase(key);
+            auto counts = ts;
+            counts["page"] = "1";
+            counts["per_page"] = "0";
+            counts["facet_by"] = key;
+            counts["filter_by"] = package_filters(other);
+            return url(base + "/documents/search", Query(counts.begin(), counts.end()));
+        };
+        p.category_choices = choices("category");
+        p.repo_choices = choices("repo");
+        auto sort = param(p.args, "sort", "first_seen");
+        if (sort == "first_seen" || sort == "updated") {
+            // All versions share both package dates. Rank future timestamps
+            // last before grouping and paging, even on a filtered search.
+            const string field = sort == "first_seen" ? "first_seen" : "last_updated";
+            ts["sort_by"] =
+                "_eval(" + field + ":<=" + std::to_string(p.now) + "):desc," + field + ":desc,rank:desc";
+        } else if (sort == "name")
+            ts["sort_by"] = "alpha:asc,rank:desc,added:desc";
+        else if (sort == "relevance")
+            ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
+        else
+            throw ClientError(400, "Unknown sort order.");
+    }
+    p.target = url(base + "/documents/search", Query(ts.begin(), ts.end()));
+    return p;
+}
+
+} // namespace gpo

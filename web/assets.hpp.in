@@ -1,0 +1,6 @@
+#pragma once
+namespace gpo {
+inline constexpr char search_js[] = R"gpo(@GPO_SEARCH@)gpo";
+inline constexpr char style[] = R"gpo(@GPO_STYLE@)gpo";
+inline constexpr char blocks[] = R"gpo(@GPO_BLOCKS@)gpo";
+}

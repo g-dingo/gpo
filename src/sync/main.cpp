@@ -1,0 +1,353 @@
+#include "sync.hpp"
+#include "codec.hpp"
+#include <algorithm>
+#include <charconv>
+#include <csignal>
+#include <cstdlib>
+#include <iostream>
+#include <optional>
+
+namespace gpo::syncer {
+namespace {
+int number(string_view text, string_view option) {
+    int value = 0;
+    auto end = text.data() + text.size();
+    auto result = std::from_chars(text.data(), end, value);
+    if (result.ec != std::errc{} || result.ptr != end || value < 1)
+        throw runtime_error("Expected a positive integer for " + string(option));
+    return value;
+}
+Settings options(int argc, char** argv) {
+    Settings cfg;
+    // Keep direct gpo-sync invocations compatible with the environment.
+    // Explicit arguments from gpo-job or the operator take precedence.
+    struct Timeout {
+        string_view flag;
+        const char* key;
+        int& seconds;
+        std::optional<string> argument{};
+    };
+    Timeout timeouts[]{
+        {"--sync-timeout", "GPO_SYNC_TIMEOUT", cfg.timeout},
+        {"--connect-timeout", "GPO_CONNECT_TIMEOUT", cfg.connect},
+        {"--stall-timeout", "GPO_STALL_TIMEOUT", cfg.stall},
+        {"--feed-timeout", "GPO_FEED_TIMEOUT", cfg.feed_timeout},
+        {"--check-timeout", "GPO_CHECK_TIMEOUT", cfg.check_timeout},
+    };
+    if (auto path = std::getenv("GPO_CUSTOM_OVERLAYS"))
+        cfg.custom = path;
+    for (int i = 1; i < argc; ++i) {
+        string option = argv[i];
+        auto next = [&]() {
+            if (++i == argc)
+                throw runtime_error("Missing value for " + option);
+            return string(argv[i]);
+        };
+        if (option == "--state")
+            cfg.state = next();
+        else if (option == "--xml")
+            cfg.xml = next();
+        else if (option == "--custom-overlays")
+            cfg.custom = next();
+        else if (option == "--jobs") {
+            cfg.jobs = number(next(), "--jobs (GPO_JOBS)");
+            if (cfg.jobs > 16)
+                throw runtime_error("--jobs (GPO_JOBS) must be between 1 and 16");
+        } else if (auto t = std::ranges::find(timeouts, option, &Timeout::flag); t != std::end(timeouts))
+            t->argument = next();
+        else if (option == "--list")
+            cfg.list = true;
+        else if (option == "--no-history")
+            cfg.history = false;
+        else if (option == "--all" || option == "all")
+            cfg.all = true;
+        else if (option == "--keep-going")
+            cfg.keep = true;
+        else if (option == "--rsync")
+            cfg.rsync = true;
+        else if (component(option))
+            cfg.names.insert(option);
+        else
+            throw runtime_error("Invalid argument " + option);
+    }
+    for (const auto& t : timeouts) {
+        const char* value = t.argument ? t.argument->c_str() : std::getenv(t.key);
+        if (!value || (!*value && !t.argument))
+            continue;
+        const auto label = string(t.flag) + " (" + t.key + ")";
+        t.seconds = number(value, label);
+        if (t.seconds > 86400)
+            throw runtime_error(label + " may not exceed 86400 seconds");
+    }
+    cfg.state = fs::absolute(cfg.state);
+    return cfg;
+}
+
+Task<Registry> registry(Client& client) {
+    const auto& cfg = client.cfg;
+    if (!cfg.xml.empty() && !cfg.xml.starts_with("https://") && !cfg.xml.starts_with("http://"))
+        co_return catalog(read_file(cfg.xml), cfg.custom);
+    Names urls{
+        "https://raw.githubusercontent.com/gentoo/api-gentoo-org/master/files/overlays/repositories.xml",
+        "https://api.gentoo.org/overlays/repositories.xml"};
+    if (!cfg.xml.empty())
+        urls.assign(1, cfg.xml);
+    auto path = cfg.state / "work/.layman.xml";
+    string errors;
+    for (const auto& url : urls) {
+        try {
+            co_await client.download(url, path, 16 * 1024 * 1024);
+        } catch (const std::exception& e) {
+            errors += url + " " + e.what() + "\n";
+            continue;
+        }
+        co_return catalog(read_file(path), cfg.custom);
+    }
+    throw runtime_error("Registry download failed\n" + errors);
+}
+
+bool valid_tree(const fs::path& path) {
+    std::error_code ec;
+    return fs::is_directory(fs::symlink_status(path, ec)) &&
+           fs::is_directory(fs::symlink_status(path / "profiles", ec));
+}
+
+Task<void> checkout(Client& client, const Source& s, const fs::path& stage) {
+    const string& url = s.url;
+    fs::remove_all(stage);
+    if (s.type == "cvs") {
+        co_await client.run(stage.parent_path(), cvs_command(s, stage));
+    } else {
+        fs::create_directory(stage);
+        if (s.type == "git") {
+            co_await clone_git(client, stage, url);
+        } else if (s.type == "mercurial") {
+            co_await client.run(stage, args("hg", "clone", "-q", "--noninteractive", "--", url, "."));
+        } else if (s.type == "rsync") {
+            const auto directory = url.ends_with('/') ? url : url + "/";
+            co_await client.run(stage, args("rsync", "-rt", "--timeout=" + std::to_string(client.cfg.stall),
+                                            "--contimeout=" + std::to_string(client.cfg.connect), "--",
+                                            directory, "."));
+        } else
+            throw runtime_error("Unknown transport");
+    }
+    if (!valid_tree(stage))
+        throw runtime_error("Checkout has no overlay profiles directory");
+}
+
+// Transient URL checks must never become part of the checkout identity.
+string identity_of(const Source& s) {
+    return write_json(Source{s.type, s.url, s.module});
+}
+void activate(Repository& repo, const Source& s) {
+    repo.source_url = s.url;
+    repo.transport = s.type;
+    repo.source_module = s.module;
+    repo.repository = browse(repo, s);
+}
+bool reuse(const fs::path& base, const string& name, Repository& repo) {
+    const auto marker = base / "managed" / name;
+    if (!fs::is_regular_file(marker) || !valid_tree(base / "repos" / name))
+        return false;
+    auto old = read_file(marker);
+    for (const auto& s : repo.sources)
+        if (s.url == old) {
+            auto identity = base / "identities" / name;
+            if (fs::exists(identity)) {
+                if (read_file(identity) != identity_of(s))
+                    continue;
+            } else if (s.type != "git" && s.type != "rsync")
+                continue;
+            activate(repo, s);
+            return true;
+        }
+    return false;
+}
+
+Task<void> sync_one(Client& client, const string& name, Repository& entry) {
+    const auto& base = client.cfg.state;
+    auto dest = base / "repos" / name, marker = base / "managed" / name, old = base / "previous" / name;
+    if (fs::exists(dest) && !fs::is_regular_file(marker))
+        throw runtime_error("Refusing to replace an unmanaged checkout");
+    auto work = base / "work" / name, stage = work / "tree";
+    fs::create_directories(work);
+    std::vector<Source*> candidates;
+    string errors;
+    for (auto& s : entry.sources) {
+        if (s.type == "rsync" && !client.cfg.rsync)
+            errors += "Enable rsync with GPO_RSYNC=1.\n";
+        else if (s.type == "cvs" || (s.type != "homepage" && allowed_url(s.url, s.type)))
+            candidates.push_back(&s);
+        else
+            errors += "Unsupported or invalid " + s.type + " source.\n";
+    }
+    // Exhaust anonymous Git sources before checking out any other transport.
+    // The remaining URLs get metadata-only probes in check_sources().
+    const string last = fs::is_regular_file(marker) ? read_file(marker) : "";
+    const bool reusable = !last.empty() && full_clone(dest, last);
+    auto tier = [&](const Source* s) {
+        if (s->type != "git")
+            return s->type == "rsync" ? 6 : s->url.starts_with("https://") ? 4 : 5;
+        if (reusable && s->url == last)
+            return 0;
+        if (s->url.starts_with("https://github.com/"))
+            return 1;
+        return s->url.starts_with("https://") ? 2 : 3;
+    };
+    std::stable_sort(candidates.begin(), candidates.end(), [&](auto a, auto b) { return tier(a) < tier(b); });
+    for (auto src : candidates) {
+        try {
+            if (src->type == "git" && src->url == last && full_clone(dest, src->url) &&
+                co_await refresh_git(client, dest, src->url)) {
+                src->check = Check{true, {}};
+                activate(entry, *src);
+                co_return;
+            }
+            co_await checkout(client, *src, stage);
+            src->check = Check{true, {}};
+        } catch (const std::exception& e) {
+            src->check = Check{false, "Checkout failed"};
+            errors += src->url + "\n" + e.what() + "\n";
+            fs::remove_all(stage);
+            continue;
+        }
+        fs::remove_all(old);
+        if (fs::exists(dest))
+            fs::rename(dest, old);
+        try {
+            fs::rename(stage, dest);
+            publish(base / "identities" / name, identity_of(*src));
+            publish(marker, src->url);
+        } catch (...) {
+            if (fs::exists(dest))
+                fs::rename(dest, stage);
+            if (fs::exists(old))
+                fs::rename(old, dest);
+            throw;
+        }
+        fs::remove_all(old);
+        activate(entry, *src);
+        co_return;
+    }
+    throw runtime_error(errors.empty() ? "No sources listed for this overlay." : errors);
+}
+
+struct Queue {
+    Registry& data;
+    Names pending;
+    size_t cursor = 0;
+};
+
+string diagnostic(string message) {
+    if (!glz::validate_utf8(message.data(), message.size()))
+        for (char& c : message)
+            if (static_cast<unsigned char>(c) > 127)
+                c = '?';
+    return message;
+}
+
+Task<void> worker(Client& client, Queue& q) {
+    auto& data = q.data;
+    // All workers run on the same io_context thread. No suspension between
+    // checking the cursor and claiming a name.
+    while (q.cursor < q.pending.size()) {
+        const auto& name = q.pending[q.cursor++];
+        auto& entry = data.repos.at(name);
+        try {
+            co_await sync_one(client, name, entry);
+        } catch (const std::exception& e) {
+            data.sync_errors[name] = diagnostic(e.what());
+            std::cerr << "Skipped " << name << ": " << e.what() << '\n';
+            if (client.cfg.keep && reuse(client.cfg.state, name, entry))
+                data.selected.push_back(name);
+            continue;
+        }
+        if (data.history) {
+            try {
+                co_await update_history(client, name, entry);
+            } catch (const std::exception& e) {
+                data.history_errors[name] = diagnostic(e.what());
+                std::cerr << name << ": history unavailable\n" << e.what() << '\n';
+            }
+        }
+        data.selected.push_back(name);
+        std::cerr << "Synced " << name << " via " << entry.transport << '\n';
+    }
+}
+
+Task<void> pool(Client& client, Queue& q) {
+    CORRAL_WITH_NURSERY(workers) {
+        for (int i = 0; i < client.cfg.jobs && size_t(i) < q.pending.size(); ++i)
+            workers.start(worker, std::ref(client), std::ref(q));
+        co_return corral::join;
+    };
+}
+} // namespace
+
+Task<void> synchronize(Client& client) {
+    const auto& cfg = client.cfg;
+    for (auto sub : {"repos", "managed", "identities", "work", "previous", "history"})
+        fs::create_directories(cfg.state / sub);
+    auto data = co_await registry(client);
+    data.history = cfg.history;
+    if (cfg.list) {
+        for (const auto& [name, entry] : data.repos)
+            std::cout << name << '\t' << entry.description << '\n';
+        co_return;
+    }
+    auto names = cfg.names;
+    if (!cfg.all && names.empty())
+        names.insert("guru");
+    names.insert("gentoo");
+    for (const auto& [name, entry] : data.repos)
+        if (cfg.all || entry.custom)
+            names.insert(name);
+    for (const auto& name : names)
+        if (!data.repos.contains(name))
+            throw runtime_error("Unknown repository " + name);
+    Queue q{data, {names.begin(), names.end()}};
+    co_await pool(client, q);
+    for (auto& [name, _] : data.sync_errors)
+        data.failed.push_back(name);
+    for (auto& [name, _] : data.history_errors)
+        data.missing_history.push_back(name);
+    if (std::ranges::find(data.selected, "gentoo") == data.selected.end() ||
+        (!cfg.keep && !data.failed.empty()))
+        throw runtime_error("Sync incomplete. " + std::to_string(data.failed.size()) + " failed.");
+    std::ranges::sort(data.selected, {},
+                      [](const string& name) { return std::pair{name != "gentoo", name}; });
+    co_await check_sources(client, data);
+    co_await check_feeds(client, data);
+    read_metadata(cfg.state / "repos", data);
+    publish(cfg.state / "registry.json", write_json(data));
+    std::cerr << data.selected.size() << " selected, " << data.failed.size() << " sync failures\n";
+}
+} // namespace gpo::syncer
+
+int main(int argc, char** argv) {
+    using namespace gpo::syncer;
+    try {
+        auto cfg = options(argc, argv);
+        std::signal(SIGPIPE, SIG_IGN);
+        setenv("LC_ALL", "C.UTF-8", 1);
+        setenv("GIT_ALLOW_PROTOCOL", "https:http:git", 1);
+        setenv("GIT_TERMINAL_PROMPT", "0", 1);
+        setenv("GIT_NO_LAZY_FETCH", "1", 1);
+        setenv("GIT_NO_REPLACE_OBJECTS", "1", 1);
+        setenv("GIT_HTTP_LOW_SPEED_LIMIT", "100", 1);
+        setenv("GIT_HTTP_LOW_SPEED_TIME", std::to_string(cfg.stall).c_str(), 1);
+        setenv("HGPLAIN", "1", 1);
+        asio::io_context io;
+        Client client(io, cfg);
+        // Each client owns a separate process group. Cancel the nursery on
+        // shutdown so every active job cleans up its own descendants.
+        asio::signal_set signals(io, SIGINT, SIGTERM);
+        auto [done, signal] =
+            corral::run(io, corral::anyOf(synchronize(client), signals.async_wait(corral::asio_awaitable)));
+        if (signal)
+            return 128 + *signal;
+    } catch (const std::exception& e) {
+        std::cerr << "gpo-sync: " << e.what() << '\n';
+        return 1;
+    }
+}

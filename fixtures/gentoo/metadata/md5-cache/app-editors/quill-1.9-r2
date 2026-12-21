@@ -1,0 +1,12 @@
+DEFINED_PHASES=-
+DESCRIPTION=Small editor for notes & letters
+EAPI=8
+HOMEPAGE=https://example.org/quill
+INHERIT=paper
+IUSE=+gtk spell
+KEYWORDS=amd64 ~arm64 -x86
+LICENSE=MIT
+RDEPEND=gtk? ( >=dev-libs/ink-1 )
+SLOT=0
+_eclasses_=paper	6b57b1bfcf84e111b3cc56db62ffe3ea
+_md5_=cde036952c899b225741de3ca9aee956

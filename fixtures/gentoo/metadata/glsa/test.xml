@@ -1,0 +1,10 @@
+<glsa id="000000-00">
+  <title>Ink fixture</title><announced>2026-01-02</announced><synopsis>Test entry</synopsis>
+  <affected>
+    <package name="dev-libs/ink" arch="amd64 arm64">
+      <vulnerable range="lt" slot="0">1.2</vulnerable>
+      <unaffected range="ge" slot="0">1.2</unaffected>
+      <unaffected range="rge">1.0-r4</unaffected>
+    </package>
+  </affected>
+</glsa>

@@ -1,0 +1,8 @@
+DEFINED_PHASES=-
+DESCRIPTION=A test library for <ink> rendering
+EAPI=8
+HOMEPAGE=https://example.org/ink
+KEYWORDS=amd64 x86
+LICENSE=MIT
+SLOT=0
+_md5_=1c0115a0403f28a36f7c9eed46751ba4

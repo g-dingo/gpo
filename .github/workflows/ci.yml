@@ -1,0 +1,91 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portage-index-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GPO_PORT: "18080"
+      GPO_BASE: http://127.0.0.1:18080
+      COMPOSE_FILE: compose.yaml:compose.test.yaml
+      COMPOSE_PROJECT_NAME: portage-index-ci
+      GPO_TEST_GENERATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check refresh ordering and failure handling
+        run: sh tests/refresh.sh
+
+      - name: Validate Compose settings and job arguments
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose config --quiet
+          python3 tests/compose.py
+
+      - name: Build C++ and Rust, run CTest and Cargo tests
+        run: docker compose build
+
+      - name: Check Git rewrites, mirrors, sync URLs, feeds and redirects on loopback
+        run: docker compose run --rm --no-deps -T -e GPO_FIXTURES=/fixtures sync python3 - < tests/transports.py
+
+      - name: Seed repositories, regenerate metadata, index and serve
+        run: |
+          docker compose up -d --no-build
+          curl --fail --retry 30 --retry-connrefused --retry-delay 2 "$GPO_BASE/healthz"
+
+      - name: Exercise HTML and JSON endpoints
+        run: python3 tests/smoke.py
+
+      - name: Check Quill console and persistent access logs
+        run: |
+          docker compose exec -T web sh -ec '
+            grep -Fq "GET /api/search?q=quill\" 200" /logs/logs.txt
+            grep -Fq "POST /\" 405" /logs/logs.txt
+            ! grep -Fq SECRET_CANARY /logs/logs.txt
+          '
+          docker compose logs --no-color web > "$RUNNER_TEMP/access.log"
+          grep -Fq 'GET /api/search?q=quill" 200' "$RUNNER_TEMP/access.log"
+          ! grep -Fq SECRET_CANARY "$RUNNER_TEMP/access.log"
+
+      - name: Check that a rejected import preserves the active collection and index time
+        run: |
+          python3 tests/smoke.py --index-time > "$RUNNER_TEMP/initial-time"
+          python3 tests/smoke.py --web-time > "$RUNNER_TEMP/web-time"
+          sleep 1
+          docker compose run --rm --no-deps index sh -ec '
+            echo "{}" >/tmp/invalid.jsonl
+            if gpo index /tmp/invalid.jsonl 2>/tmp/errors; then exit 1; fi
+            cat /tmp/errors
+            grep -q "rejected a document" /tmp/errors
+          '
+          test "$(cat "$RUNNER_TEMP/initial-time")" = "$(python3 tests/smoke.py --index-time)"
+          python3 tests/smoke.py
+
+      - name: Publish a second snapshot
+        run: |
+          docker compose run --rm --no-deps index
+          [[ "$(python3 tests/smoke.py --index-time)" > "$(cat "$RUNNER_TEMP/initial-time")" ]]
+          test "$(cat "$RUNNER_TEMP/web-time")" = "$(python3 tests/smoke.py --web-time)"
+          python3 tests/smoke.py
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 120
+
+      - name: Clean test containers and volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans

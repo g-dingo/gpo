@@ -1,0 +1,51 @@
+#pragma once
+#include "catalog.hpp"
+#include <corral/asio.h>
+#include <corral/corral.h>
+#include <boost/asio/ssl/context.hpp>
+#include <filesystem>
+#include <functional>
+#include <set>
+
+namespace gpo::syncer {
+namespace fs = std::filesystem;
+namespace asio = boost::asio;
+using corral::Task;
+using std::runtime_error;
+
+struct Settings {
+    fs::path state = "state", custom;
+    string xml;
+    bool rsync = false, keep = false, all = false, history = true, list = false;
+    int jobs = 4, timeout = 900, connect = 45, stall = 240, feed_timeout = 15, check_timeout = 15;
+    std::set<string> names;
+};
+struct Client {
+    asio::io_context& io;
+    const Settings& cfg;
+    asio::ssl::context ssl{asio::ssl::context::tls_client};
+    explicit Client(asio::io_context& loop, const Settings& settings);
+    Task<void> download(string url, fs::path file, uint64_t limit, bool feed = false);
+    // Each callback consumes a view into a pipe buffer before the next read.
+    Task<void> run(fs::path cwd, Names args, std::function<void(string_view)> receive = {}, int timeout = 0);
+};
+
+template <class... T> Names args(T&&... words) {
+    return Names{std::forward<T>(words)...};
+}
+string read_file(const fs::path& path);
+void publish(const fs::path& path, const string& data);
+bool component(string_view name);
+bool allowed_url(const string& url, const string& type);
+string browse(const Repository&, const Source&);
+bool full_clone(const fs::path& dir, const string& url);
+Task<void> clone_git(Client&, const fs::path& dir, const string& url);
+Task<bool> refresh_git(Client&, const fs::path& dir, const string& url);
+Names cvs_command(const Source& source, const fs::path& stage);
+Registry catalog(const string& xml, const fs::path& custom);
+void read_metadata(const fs::path& repos, Registry& registry);
+Task<void> check_sources(Client&, Registry&);
+Task<void> check_feeds(Client&, Registry&);
+Task<void> update_history(Client&, const string& name, Repository&);
+Task<void> synchronize(Client&);
+} // namespace gpo::syncer

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="210" viewBox="0 0 510 210" fill="none">
+  <defs>
+    <pattern id="grid" width="64" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 0 64 36M64 0 0 36" stroke="#8874d8" stroke-opacity=".27" stroke-width=".8"/>
+    </pattern>
+    <radialGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="edge"><ellipse cx="273" cy="112" rx="260" ry="172" fill="url(#fade)"/></mask>
+    <linearGradient id="top" x2="0.35" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dcd4ff"/></linearGradient>
+    <linearGradient id="right" x2="0" y2="1"><stop stop-color="#a290f6"/><stop offset="1" stop-color="#7456de"/></linearGradient>
+    <linearGradient id="lid" x2="1" y2=".6"><stop stop-color="#a794ff"/><stop offset="1" stop-color="#8364ed"/></linearGradient>
+    <g id="cube" stroke="#9984e8" stroke-linejoin="round" stroke-width="1.25">
+      <path d="M0 24 42 0l42 24-42 24Z" fill="url(#top)"/>
+      <path d="M0 24v45l42 24V48Z" fill="#e2dbff"/>
+      <path d="M84 24v45L42 93V48Z" fill="#c6b8fb"/>
+      <path d="M20 13 62 37v11l6-3V33L26 9Z" fill="#b5a3f4" stroke="none"/>
+      <path d="m8 60 17 10m-17-4 9 5" stroke-width="2.2"/>
+    </g>
+    <g id="slab" stroke="#785ddc" stroke-linejoin="round" stroke-width="1.2">
+      <path d="M0 32 56 0l56 32-56 32z" fill="#f3f0ff"/>
+      <path d="M0 32v13l56 32V64z" fill="#d2c7ff"/>
+      <path d="M112 32v13L56 77V64z" fill="#ad9af5"/>
+    </g>
+    <path id="plus" d="M-4 0h8M0-4v8" stroke="#9785ed" stroke-width="1.6" stroke-linecap="round"/>
+  </defs>
+  <g mask="url(#edge)"><path fill="url(#grid)" d="M0 0h510v210H0z"/></g>
+  <path d="m85 144 81-46 98 55 132-75M108 68l94 53 130-74 80 46" stroke="#a58bef" stroke-dasharray="4 5"/>
+  <g fill="#8460df" opacity=".14"><path d="m150 137 52-30 135 75-57 32zM308 133l51-29 54 28-53 30z"/></g>
+  <use href="#cube" transform="translate(134 60) scale(.83)"/>
+  <use href="#cube" transform="translate(321 55) scale(.94)"/>
+  <use href="#slab" x="202" y="115"/>
+  <use href="#slab" x="202" y="94"/>
+  <g stroke="#6846cc" stroke-width="1.25" stroke-linejoin="round">
+    <path d="m202 63 56-32 56 32-56 32z" fill="url(#lid)"/>
+    <path d="M202 63v54l56 32V95z" fill="#b4a1fb"/>
+    <path d="M314 63v54l-56 32V95z" fill="url(#right)"/>
+    <path d="m227 49 56 32v15l10-6V75l-56-32z" fill="#ddd3ff"/>
+    <path d="m213 98 22 13m-22-5 12 7" stroke-width="3" stroke-linecap="round" stroke="#f8f6ff"/>
+  </g>
+  <use href="#plus" x="120" y="98"/><use href="#plus" x="204" y="35"/>
+  <use href="#plus" x="400" y="64"/><use href="#plus" x="344" y="160"/>
+  <circle cx="92" cy="68" r="2" fill="#9480eb"/><circle cx="428" cy="111" r="2.5" fill="#9381e0"/>
+</svg>

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "local-kit",
+    "url": "https://example.org/local-kit.git",
+    "description": "Test overlay outside Layman",
+    "homepage": "https://example.org/local-kit"
+  }
+]

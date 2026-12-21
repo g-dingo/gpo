@@ -1,0 +1,1 @@
+IUSE="spell"
