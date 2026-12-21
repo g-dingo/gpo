@@ -45,7 +45,7 @@ jobs:
       - name: Seed repositories, regenerate metadata, index and serve
         run: |
           docker compose up -d --no-build
-          curl --fail --retry 30 --retry-connrefused --retry-delay 2 "$GPO_BASE/healthz"
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 "$GPO_BASE/healthz"
 
       - name: Exercise HTML and JSON endpoints
         run: python3 tests/smoke.py
