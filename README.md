@@ -344,3 +344,4 @@ For the same regeneration check as CI, export `GPO_TEST_GENERATE=1` inside the s
 If the [metadata generation report](http://127.0.0.1:8080/issues?cause=generation) shows `Bad file descriptor (os error 9)` for cache misses, check whether the scanner can create Unix-domain sockets. The pkgcraft worker pool uses them to return generated metadata. In a restricted environment, `GPO_GENERATE=0` reads existing caches and falls back to literal fields. Inherited USE flags and dependencies may be missing on those partial records. CI intentionally exercises regeneration by removing a cache entry.
 
 Portage Index is independent of Gentoo, GPO and the overlay maintainers. Ebuilds and repository metadata retain their upstream licenses.
+
