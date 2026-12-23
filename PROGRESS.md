@@ -71,3 +71,69 @@ Repeated the localhost experiment with 404, 429 and 503 responses. Compared sort
 - With two versions in the same slot, the full and package-level HomepageUrlCheck runs checked only version 2. Targeting both exact atoms together checked both distinct URLs and reported the failing version 1. Three exact atoms sharing one failing URL produced one request and three version-specific findings.
 - HTTP 503 and a read timeout both produced DeadUrl with exit status zero, like HTTP 429. Inspect individual results for temporary failures. Retain prior results only for the same URL and association, and remove obsolete links after successful updates.
 - Recommendation for parity with default full scans: batch package atoms and refresh the whole affected package's homepage findings. If complete version coverage is desired, batch exact version atoms and use that scope consistently for initial and incremental scans. This test covers HomepageUrlCheck only. Single-run local timings do not predict production throughput.
+
+## 2026-12-23 — Research conclusions before implementation
+
+### All-version scanning (#7)
+
+The requested scope includes every version and live ebuild. A second localhost fixture with one package, versions 1, 2 and 9999, distinct homepage and source URLs per version and a shared metadata bugs-to URL reproduced the following behavior under pkgcheck 0.10.49. Every URL returned 404.
+
+| Targets and checks | Homepage | Source | Metadata |
+|---|---:|---:|---:|
+| Whole repo or package, all three checks | 1 | 1 | 1 |
+| Three exact version atoms, all three checks | 3 | 3 | 0 |
+| Package atom, MetadataUrlCheck alone | 0 | 0 | 1 |
+
+Exact atoms plus MetadataUrlCheck alone returned exit 2 with no matching checks. An absent exact version in a combined run returned success with zero requests. Validate expected targets against the scan inventory before replacing findings.
+
+1. Keep normal offline repository checks on each refresh. Retain repository, category and package diagnostics. Compare version coverage per check before adding any supplementary offline pass.
+2. Batch exact version atoms per overlay for HomepageUrlCheck and FetchablesUrlCheck. Use package atoms for MetadataUrlCheck. Test PyPIAttestationAvailableCheck separately before enabling it in the appropriate scope. No external package URLs were probed.
+3. Persist network results independently of publication. Include source, repository, package, version where applicable, check, URL, timestamps and last successful revision. Reconcile removals after a successful scan. Retain prior findings on transient failure. Avoid giving an old finding to a new URL.
+4. Isolate scans from credentials, private destinations and deployment jobs. Use bounded batches with backoff and separate a host's rate-limit responses from broken URLs. The CLI alone did not demonstrate a per-host limiter. Verify a network policy or a supported request hook before enabling high concurrency.
+5. The same offline fixture emitted raw structured fields in JsonStream and severity plus human-readable descriptions in JsonReporter. Test a single reporter adapter that exposes both. Preserve all findings and sanitize public excerpts. Measure report size and search latency because the current web process holds the complete report in memory and scans it for issue filters.
+
+### Build and diagnostics (#1, #19, #38–40)
+
+- The [Gentoo hardened binhost](https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64_hardened/sys-devel/gcc/) listed two GCC 16.2.1_p20260926 packages at 122 MiB each. [Gentoo image sources](https://github.com/gentoo/gentoo-docker-images) list an amd64 hardened OpenRC stage. Verify the actual image digest, profile, package signatures, USE compatibility, Conan compiler settings and runtime libraries together in a pilot. Keep the third-party Typesense service separate.
+- A local Gentoo GCC 15.3 C++23 test executable built with -O2 -fhardened showed PIE, GNU_RELRO, BIND_NOW, _GLIBCXX_ASSERTIONS and effective fortification level 3. The compiler already set level 2 and warned about redefinition. Check the target compiler's defaults before enforcing warnings. [GCC 16 hardening options](https://gcc.gnu.org/onlinedocs/gcc-16.1.0/gcc/Instrumentation-Options.html) can be affected by explicit build flags. Verify production binaries and dependency builds. This was not a GCC 16 image test.
+- A local microbenchmark used a million shuffled integer inputs, non-inlined functions, std::runtime_error versus std::expected<int,int>, seven runs and no stack capture or logging. Median milliseconds follow. These figures describe a tiny synthetic operation and cannot predict request latency.
+
+| Failure rate | Throw and catch | Expected |
+|---|---:|---:|
+| 0% | 0.418 | 0.632 |
+| 0.1% | 1.070 | 0.632 |
+| 1% | 6.868 | 0.630 |
+| 10% | 64.687 | 0.633 |
+
+- Prefer explicit results for routine outcomes. Capture exceptional failures once at a handling boundary and distinguish a fallback catch-site trace from a throw-site trace. [Boost 1.88 guidance](https://www.boost.org/doc/libs/1_88_0/doc/html/stacktrace/getting_started.html) describes extra memory use. Test a real throw through Corral and a process boundary failure, with symbols, before depending on stack recovery. Initialize Quill before exception-prone work in each executable. The current sync target does not link gpo_logging.
+- Scope warnings to project targets. Keep the agreed advisory categories separate from required Clippy pedantic checks. Check that release Quill builds retain selectable trace levels.
+
+### Data and interface
+
+- #3 The existing query groups by atom with group_limit=1. Raising that limit alone can return several versions of one overlay. Keep page ordering and counts, then batch a second lookup restricted to the visible atoms under the identical filters. Group by atom and repo, select the maximum matching updated timestamp, and page through all groups. Index updated for sorting. Test text matching, overflow, unknown dates, live versions and tied dates. [Typesense grouping](https://typesense.org/docs/30.2/api/search.html) and [multi-search limits](https://typesense.org/docs/30.2/api/federated-multi-search.html).
+- #6 Cache archive status by canonical hosting project. Unknown status must remain distinguishable from a negative answer. [GitHub limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) allow 60 unauthenticated requests per hour and typically 5,000 with personal authentication. Use a staggered queue, provider-specific clients and optional credentials scoped to known provider origins. [GitHub repository API](https://docs.github.com/en/rest/repos/repos) and [GitLab projects](https://docs.gitlab.com/api/projects/). Verify Codeberg support separately. Include token setup links when implementing each provider.
+- #11 [GLEP 68](https://www.gentoo.org/glep/glep-0068.html) allows localized USE descriptions and version restrictions on package descriptions, maintainers and individual flags. Parse once per file, preserve mixed text and apply restrictions per ebuild with existing package version semantics. Count votes once per file per description and language.
+- #23 Validate exact names against a complete publication-specific dictionary. The top 64 returned facets are incomplete. Keep invalid names distinct from valid filters with an empty intersection.
+- #24 The [Gentoo news mirror](https://github.com/gentoo/gentoo-news) master tree contained 120 item directories at the root plus README. The earliest visible directory was dated 2017-04-10. The current reader expects metadata/news and stops after the first usable translation. Accept the external root and retain translations, author, date and conditions under one overlay/item identity. Follow [GLEP 42](https://www.gentoo.org/glep/glep-0042.html) and preserve [upstream attribution and license information](https://github.com/gentoo/gentoo-news/blob/master/README). Completeness of older items remains unverified.
+
+### Hosting, refresh and deployment (#12, #19, #32, #33, #41)
+
+**Recommendation.** Keep production refresh and deployment manual for now. Pilot a manually triggered full-data release test before committing to recurring GitHub work or a smaller VPS. No infrastructure was changed.
+
+- [Standard public Ubuntu runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) have 4 CPUs, 16 GB RAM and 14 GB SSD. [Hosted jobs](https://docs.github.com/en/actions/reference/limits) have a six-hour limit. [Actions caches](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) are immutable, share a 10 GB default budget and are evicted after seven days without access. Two complete 7 GB generations would exceed the budget. A cache miss must remain recoverable. Keep the software testing and release use case distinct from continuous production data processing when evaluating [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features).
+- A local synthetic two-commit repository restored from a base bundle and incremental bundle passed git bundle verify and git fsck, with identical HEAD. The clone lacked .git/gpo-source. src/sync/git.cpp requires that identity marker and a non-shallow clone. Preserve the guard. Validate restored data, provenance, source URL and profiles inside managed storage before reuse. Rebuild a base when prerequisites disappear. Benchmark rolling shards before trying heavier compression.
+- Start with one parser invocation if disk allows. For split jobs the parser must retain master dependencies and recompute global version rank, alphabetical rank, first_seen and last_updated. Concatenating per-job JSONL would silently break ranking and dates. Compare output with a single scan on identical revisions. Avoid attaching deployment secrets to untrusted scans.
+- Measure compressed and restored bytes per overlay, peak working disk including Docker and caches, elapsed time, memory, output transfer and Typesense import peak with old and new collections. The full 456-overlay population is unavailable here. The earlier sample cannot establish a 7 GB fit. [Typesense's sizing guide](https://typesense.org/docs/guide/system-requirements.html) bases estimates on indexed fields. Retain the current VPS until measured import and serving peaks justify a cheaper one.
+- The web process loads registry.json and issues.json at startup. Ebuild source comes from Typesense. A serving host could receive validated packages.jsonl for import plus matching registry and issue snapshots without the repository volume. Keep snapshots generation-specific. Instrument request p50/p95/p99 by route, Typesense round trips and search time, rendering, and response size. Current HTML requests overlap publication time, search and any alternative facet lookups. A 19 ms mixed mean cannot identify the bottleneck.
+- Keep host nginx. No additional Compose proxy is needed for the current single host. Test the candidate web process against its own collection and matching snapshot on a second loopback port. Run end-to-end checks before switching upstreams. Retain the previous generation through a rollback window if capacity allows. The current indexer immediately attempts to delete the previous collection. Running two web containers against the same switched alias alone would not ensure consistency. A [protected deployment environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) can gate promotion after an all-overlay test.
+- For planned downtime serve a local maintenance response with HTTP 503 and Retry-After. Preserve JSON errors for APIs and distinguish unplanned outages in monitoring. [nginx error_page](https://nginx.org/en/docs/http/ngx_http_core_module.html#error_page) and [proxy settings](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_intercept_errors).
+- #41 The checkout differs from the original handoff. src/main.cpp queries the alias on each sitemap request and builds an in-memory export on collection changes. Robots is generated locally. Consider short, exact-path [nginx caching](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_cache_use_stale) only after measuring traffic. Cache successful GET/HEAD responses, invalidate related pages together on publication and avoid caching errors. No crawler audit performed.
+
+### Suggested implementation order
+
+1. Shared logging, sync diagnostics and release identity. Establish compiler checks and a separate toolchain pilot.
+2. Registry and news data, package metadata, exact filter validation and overlay summaries with plain HTML and JS tests.
+3. Offline pkgcheck inclusion, then bounded all-version and package-level network jobs with stale-state tests.
+4. Full-data release pilot and performance measurements. Decide hosting and deployment only from those results.
+
+No full-data release test, production network scan, remote workflow, paid resource, or container migration has been performed.
