@@ -1,5 +1,53 @@
 // Progressive enhancement. Submit, filters and page links stay native.
 (() => {
+  function enhancePage(root) {
+    for (const pre of root.querySelectorAll("pre")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-code";
+      button.textContent = "Copy";
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(pre.textContent);
+          button.textContent = "Copied!";
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(pre);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          button.textContent = "Selected — copy manually";
+        }
+        setTimeout(() => { button.textContent = "Copy"; }, 2000);
+      });
+      pre.before(button);
+    }
+
+    for (const more of root.querySelectorAll("details[id^='more-']")) {
+      const top = [...more.parentElement.querySelectorAll(":scope > .choice, :scope > .arch-row")];
+      const rest = [...more.querySelectorAll(".choice, .arch-row")];
+      const all = [...top, ...rest].sort((a, b) => Number(b.dataset.count) - Number(a.dataset.count));
+      const list = document.createElement("div");
+      list.className = "choices";
+      more.before(list);
+      more.querySelector(".choices")?.remove();
+      const summary = more.querySelector("summary");
+      const label = summary.firstChild.textContent;
+      function display() {
+        list.replaceChildren(...(more.open ? all : top));
+        list.classList.toggle("choices", more.open);
+        if (!more.open) more.append(...rest);
+        summary.firstChild.textContent = more.open ? "Show fewer" : label;
+      }
+      more.addEventListener("toggle", display);
+      display();
+    }
+  }
+  enhancePage(document);
+  const releases = document.querySelectorAll(".detail[data-auto-expand] details.release");
+  for (const release of releases) release.open = true;
+
   const form = document.getElementById("search");
   const results = document.getElementById("results");
   const status = document.getElementById("status");
@@ -36,6 +84,7 @@
     const active = document.activeElement;
     const retain = active.matches(".choice input, .arch-row input[type=submit]") && results.contains(active);
     results.innerHTML = html;
+    enhancePage(results);
     enhanceFilters();
     const toggle = results.querySelector("#filters");
     if (toggle) toggle.checked = expanded;

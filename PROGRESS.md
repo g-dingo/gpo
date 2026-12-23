@@ -142,3 +142,4 @@ No full-data release test, production network scan, remote workflow, paid resour
 
 - #1 Shared Quill configuration for web, sync and index. Sync attempts, probes, retries, failures and durations are visible by default. Added service-level overrides and transport assertions. Compose and refresh tests passed.
 - #2, #14, #15 Release identity and Gentoo links in the footer, updated news label and Compose release build script.
+- #17, #22, #42 Merged scrollable filters, small package expansion and copy controls. Verified sort, collapse, expansion, clipboard content and feedback in an isolated jsdom test.

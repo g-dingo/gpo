@@ -12,6 +12,9 @@ string escape(string_view input) {
     string s;
     for (char c : input) {
         switch (c) {
+        case '\r':
+            s += "&#13;";
+            break;
         case '&':
             s += "&amp;";
             break;
@@ -197,7 +200,7 @@ string layout(const string& active, const string& title, const string& content, 
     }
     return R"(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>)" +
            escape(title) + R"( · Portage Index</title>)" + metadata +
-           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
+           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
            R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
@@ -255,7 +258,7 @@ Reply search_page(const Plan& p, const string& title, const string& banner, stri
             R"(<form id="search" role="search" method="get" action=")" + escape(p.path) +
                 R"(" data-canonical=")" + (p.path == "/issues" ? "" : escape(p.origin + p.path)) + R"(">)" +
                 banner + R"(<div id="results">)" + results +
-                R"(</div></form><span class="sr" id="status" role="status"></span><script defer src="/search.js"></script>)",
+                R"(</div></form><span class="sr" id="status" role="status"></span>)",
             p.indexed_at, metadata)};
 }
 
@@ -344,7 +347,7 @@ string choice(const Plan& p, const string& key, const string& value, int total =
                "\" aria-label=\"" + (exclude ? "Exclude " : "Include ") + name + "\"" +
                (selected(p.args, field, value) ? " checked" : "") + ">";
     };
-    return "<div class=\"choice\"><label class=\"filter\" title=\"" + name + "\">" + box(false) +
+    return "<div class=\"choice\" data-count=\"" + std::to_string(total) + "\"><label class=\"filter\" title=\"" + name + "\">" + box(false) +
            "<span class=\"value\">" + text + "</span>" +
            (total >= 0 ? "<small>" + count(total) + "</small>" : "") +
            "</label><label class=\"omit\" title=\"Exclude " + name + "\">" + box(true) +
@@ -362,11 +365,14 @@ std::set<string> active_values(const Plan& p, const string& key) {
 
 string architectures(const Plan& p, const std::vector<Count>& counts) {
     std::set<string> active, names;
+    std::map<string, int> totals;
     for (const auto& value : active_values(p, "arch"))
         active.insert(architecture(value));
     names = active;
-    for (const auto& item : counts)
+    for (const auto& item : counts) {
         names.insert(architecture(item.value));
+        totals[architecture(item.value)] += item.count;
+    }
 
     string out =
         R"(<p class="hint arch-help">Click a row to cycle through testing, stable, disabled, excluded and any. Excluding an architecture hides all three keywords.</p>)";
@@ -393,7 +399,7 @@ string architectures(const Plan& p, const std::vector<Count>& counts) {
         if (state != "any")
             field = "<input type=\"hidden\" name=\"" + string(state == "excluded" ? "exclude_arch" : "arch") +
                     "\" value=\"" + escape(keyword) + "\">";
-        return "<div class=\"arch-row\">" + field + "<input type=\"submit\" name=\"cycle_arch\" value=\"" +
+        return "<div class=\"arch-row\" data-count=\"" + std::to_string(totals[arch]) + "\">" + field + "<input type=\"submit\" name=\"cycle_arch\" value=\"" +
                escape(arch) + "\" data-state=\"" + state + "\" aria-label=\"" + escape(arch) + " · " + label +
                "\"> <span class=\"arch-face\" aria-hidden=\"true\"><code>" + escape(keyword) +
                "</code> <span>" + label + "</span></span></div>";
@@ -1063,7 +1069,8 @@ string details_page(const Plan& p, const Data& data, const Registry& registry) {
         throw ClientError(404, "Version page not found.");
     const auto& item = rows.at(0);
     string atom = item.atom;
-    string s = "<div class=\"wrap detail\"><a href=\"/\">Packages</a> / <a href=\"" +
+    string s = string("<div class=\"wrap detail\"") + (data.found <= 2 ? " data-auto-expand" : "") +
+               "><a href=\"/\">Packages</a> / <a href=\"" +
                category_url(item.category) + "\">" + escape(item.category) + "</a>" + "<h1>" +
                escape(item.name) + "</h1><p>" + escape(item.description) +
                "</p><div class=\"line\"><h2>Ebuilds <span class=\"counter\">" + count(data.found) +
@@ -1093,7 +1100,7 @@ Reply source(const Plan& p, const Package& d) {
                    "<div class=\"wrap detail\"><a href=\"" + package_url(d) + "\">" + escape(d.atom) +
                        "</a><div class=\"line\"><h2>" + escape(filename) + "</h2><a href=\"" +
                        href(p.path, {{"download", "1"}}) + "\">" + icon("download") +
-                       "Download</a></div><pre class=\"panel\">" + escape(d.source.value()) + "</pre></div>",
+                       "Download</a></div><pre class=\"panel\"><code>" + escape(d.source.value()) + "</code></pre></div>",
                    p.indexed_at)};
 }
 Reply about(const Plan& p) {

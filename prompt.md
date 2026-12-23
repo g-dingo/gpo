@@ -96,12 +96,12 @@ descriptions can be in multiple languages, english must be visible always, other
 14. [x] Rename "Repository news" to "Overlays' news".
 15. [x] Move link `gentoo.org` to the bottom bar.
 <!-- 16. pkgcraft : check whether unreleased version from current master works and whether it fixed something -->
-17. In "Packages" clicking "more overlays" or anything that is "more ..." is kinda unpleasant. At least in JS-enabled browsers, when clicking such button, it should merge with top options that were before, so one would scroll over all options, not over not-the-ones-on-top. It is a problem not only in "Packages" btw
+17. [x] In "Packages" clicking "more overlays" or anything that is "more ..." is kinda unpleasant. At least in JS-enabled browsers, when clicking such button, it should merge with top options that were before, so one would scroll over all options, not over not-the-ones-on-top. It is a problem not only in "Packages" btw
 18. Maybe more icons diversity in "Packages" ? They are great!
 19. checking c++ codebase: whether using std::expected beneficiary? In terms of performance vs readability. Overall performance stuff : can typesense be fast via running on better hardware (currently every request via typesense takes 19 ms on average and this is something one may feel during testing) ? Where could we get a better hardware without me paying more for the VPS ? Does Uni Graz or TU Graz provide an option?
 <!-- 20. Should crawlers be ban hammered? The meta's crawler is so f...ing dumb,  it says to not go through fucking filters, yet it does. f... them . Also Google does something weird as well. Maybe links to `/ebuild/hash` should be `noindex` or something -->
 <!-- 21. (admin) logrotate on VPS, just because. -->
-22. In "Packages" when clicking on a package, if only one or two ebuilds, it should expand them automatically, at least in JS-enabled version.o
+22. [x] In "Packages" when clicking on a package, if only one or two ebuilds, it should expand them automatically, at least in JS-enabled version.o
 23. In "Packages", filtering by USE flags by name should fail if no such were to begin with, not silently fail and tell "nothing found". Same for "categories" filters and other filters in most places where it makes sense
 24. "Overlays' news" tab should have a filter by overlay on the left as well. Also, the items should be clickable to a new separate page. Also, news from ::gentoo should be synced and parsed from its archive, I suppose, because now no news from it in the tab.
 <!-- 25. (later) if we don't find a vps solution from our uni, I would like to add a "donate" button on the right of navbar (in place where currently "Gentoo ->" is) with info regarding how much it costs to run it on the vps and payment options and what is the current "balance" regarding this indexer. -->
@@ -121,7 +121,7 @@ descriptions can be in multiple languages, english must be visible always, other
 39. for rust code clippy, if it wasn't run before lol
 40. c++ stuff should use hardened stdlib and compiler (everything). less unfindable memory issues. Maybe we also should run tests in CI with ASAN for parts written in c++
 41. (not only admin) Maybe let sitemap.xml and related files (robots.txt ?) be somehow cached by outer reverse-proxy nginx, so that it doesn't reach our web front? can it speedup anything? nginx maybe won't be better than any
-42. in `/ebuild/hash` add a copy to clipboard button. Also, clipboard stuff should be in all UI code blocks elsewhere, including "Overlays" and "Issues" tab.
+42. [x] in `/ebuild/hash` add a copy to clipboard button. Also, clipboard stuff should be in all UI code blocks elsewhere, including "Overlays" and "Issues" tab.
 
 
 Any order.

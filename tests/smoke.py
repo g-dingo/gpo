@@ -309,6 +309,8 @@ class IndexTests(unittest.TestCase):
         self.assertIn(path, html)
         self.assertIn("Reverse dependencies", html)
         self.assertEqual(html.count('<details id="v'), 2)
+        self.assertIn("data-auto-expand", html)
+        self.assertEqual(html.count('src="/search.js"'), 1)
         self.assertNotRegex(html, r'<details [^>]*class="panel release"[^>]* open')
         summaries = re.findall(r'<summary class="release-head">(.*?)</summary>', html)
         self.assertEqual(len(summaries), 2)
