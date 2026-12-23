@@ -146,3 +146,4 @@ No full-data release test, production network scan, remote workflow, paid resour
 - #34 Internal overlay shortcuts and exact auto-expanded overlay entries. CTest passed.
 - #39 Split scanner parsing, reporting and output steps. Enforce pedantic Clippy during Docker builds. Local Clippy, formatting and all 15 Rust tests passed with local IPC enabled.
 - #38 and part of #40 Compiler warnings, advisory clang-tidy configuration and CI builds for sanitizer tests. CTest passed in optimized and ASan/UBSan builds. GCC 16 and the Gentoo container migration are pending.
+- #35 Owner contacts, original highlighted registry definitions and alternate custom source fields. Native fixture pipeline and all 26 HTTP tests passed with Typesense 30.2.

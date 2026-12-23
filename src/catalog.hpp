@@ -23,12 +23,17 @@ struct Feed {
     string url, error;
     bool ok = false;
 };
+struct Owner {
+    string name, email;
+};
 struct Repository {
     string description, homepage;
     bool official = false, custom = false;
     std::vector<Source> sources;
     string repository, transport, source_url, source_module;
     std::vector<Feed> feeds;
+    std::vector<Owner> owners;
+    string definition;
 };
 struct News {
     string id, date, title, body, repo = "gentoo", lang = "en";

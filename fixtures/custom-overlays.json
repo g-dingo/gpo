@@ -1,6 +1,7 @@
 [
   {
     "name": "local-kit",
+    "owners": [{"name": "Fixture maintainer"}, {"email": "kit@example.org"}],
     "url": "https://example.org/local-kit.git",
     "description": "Test overlay outside Layman",
     "homepage": "https://example.org/local-kit"

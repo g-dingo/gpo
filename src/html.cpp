@@ -159,7 +159,7 @@ string layout(const string& active, const string& title, const string& content, 
               const string& metadata = R"(<meta name="robots" content="noindex, follow">)") {
     const string project = "https://github.com/g-dingo/gpo";
     const auto release = revision[0] ? outside(project + "/commit/" + revision,
-                                              string(revision_date) + " · " + string(revision).substr(0, 8))
+                                               string(revision_date) + " · " + string(revision).substr(0, 8))
                                      : outside(project, string("Built ") + revision_date);
     string nav;
     for (const auto& [link, label] : std::vector<std::pair<string, string>>{{"/", "Packages"},
@@ -178,9 +178,9 @@ string layout(const string& active, const string& title, const string& content, 
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
            R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
-           (active == "/about" ? " aria-current=\"page\"" : "") +
-           R"(>About</a>)" + outside("https://www.gentoo.org/", "Gentoo") +
-           "</div>" + release + R"(<span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
+           (active == "/about" ? " aria-current=\"page\"" : "") + R"(>About</a>)" +
+           outside("https://www.gentoo.org/", "Gentoo") + "</div>" + release +
+           R"(<span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
            "</span></span><span>Web started " + index_time(web_started_at) +
            "</span></div></footer></body></html>";
 }
@@ -223,17 +223,14 @@ Reply search_page(const Plan& p, const string& title, const string& banner, stri
                               : page_metadata(p, p.category_path,
                                               "Browse Gentoo packages in " + param(p.args, "category") +
                                                   " across Portage and community overlays.");
-    return {
-        200,
-        layout(
-            p.path, title,
-            // Keep every control inside the actual GET form. Text browsers
-            // may ignore both external form associations and button elements.
-            R"(<form id="search" role="search" method="get" action=")" + escape(p.path) +
-                R"(" data-canonical=")" + (p.path == "/issues" ? "" : escape(p.origin + p.path)) + R"(">)" +
-                banner + R"(<div id="results">)" + results +
-                R"(</div></form><span class="sr" id="status" role="status"></span>)",
-            p.indexed_at, metadata)};
+    return {200, layout(p.path, title,
+                        // Keep every control inside the actual GET form. Text browsers
+                        // may ignore both external form associations and button elements.
+                        R"(<form id="search" role="search" method="get" action=")" + escape(p.path) +
+                            R"(" data-canonical=")" + (p.path == "/issues" ? "" : escape(p.origin + p.path)) +
+                            R"(">)" + banner + R"(<div id="results">)" + results +
+                            R"(</div></form><span class="sr" id="status" role="status"></span>)",
+                        p.indexed_at, metadata)};
 }
 
 string change(const Plan& p, const string& key, const string& value) {
@@ -321,9 +318,9 @@ string choice(const Plan& p, const string& key, const string& value, int total =
                "\" aria-label=\"" + (exclude ? "Exclude " : "Include ") + name + "\"" +
                (selected(p.args, field, value) ? " checked" : "") + ">";
     };
-    return "<div class=\"choice\" data-count=\"" + std::to_string(total) + "\"><label class=\"filter\" title=\"" + name + "\">" + box(false) +
-           "<span class=\"value\">" + text + "</span>" +
-           (total >= 0 ? "<small>" + count(total) + "</small>" : "") +
+    return "<div class=\"choice\" data-count=\"" + std::to_string(total) +
+           "\"><label class=\"filter\" title=\"" + name + "\">" + box(false) + "<span class=\"value\">" +
+           text + "</span>" + (total >= 0 ? "<small>" + count(total) + "</small>" : "") +
            "</label><label class=\"omit\" title=\"Exclude " + name + "\">" + box(true) +
            "<span aria-hidden=\"true\">−</span></label></div>";
 }
@@ -373,8 +370,9 @@ string architectures(const Plan& p, const std::vector<Count>& counts) {
         if (state != "any")
             field = "<input type=\"hidden\" name=\"" + string(state == "excluded" ? "exclude_arch" : "arch") +
                     "\" value=\"" + escape(keyword) + "\">";
-        return "<div class=\"arch-row\" data-count=\"" + std::to_string(totals[arch]) + "\">" + field + "<input type=\"submit\" name=\"cycle_arch\" value=\"" +
-               escape(arch) + "\" data-state=\"" + state + "\" aria-label=\"" + escape(arch) + " · " + label +
+        return "<div class=\"arch-row\" data-count=\"" + std::to_string(totals[arch]) + "\">" + field +
+               "<input type=\"submit\" name=\"cycle_arch\" value=\"" + escape(arch) + "\" data-state=\"" +
+               state + "\" aria-label=\"" + escape(arch) + " · " + label +
                "\"> <span class=\"arch-face\" aria-hidden=\"true\"><code>" + escape(keyword) +
                "</code> <span>" + label + "</span></span></div>";
     };
@@ -487,16 +485,15 @@ string package_icon(const string& category) {
 string package_row(const Package& item, const Registry& registry, int64_t now) {
     const string repo = item.repo;
     const auto atom = package_url(item);
-    string s = "<article class=\"row\">" + package_icon(item.category) +
-               "<div class=\"primary\"><h3><a href=\"" + atom + "\"><span>" + escape(item.category) +
-               "/</span>" + escape(item.name) + "</a>" + "<code class=\"version\">" + escape(item.version) +
-               "</code>" + (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
-               (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
-               "</h3><p>" +
-               (item.description.empty() ? "Description unavailable" : escape(item.description)) +
-               "</p></div><div class=\"meta\"><span class=\"origin\"><a href=\"" +
-               href("/", {{"repo", repo}}) + "\">" + icon("repo") + escape(repo) + "</a>" +
-               overlay_link(repo) + "</span><small>";
+    string s =
+        "<article class=\"row\">" + package_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
+        atom + "\"><span>" + escape(item.category) + "/</span>" + escape(item.name) + "</a>" +
+        "<code class=\"version\">" + escape(item.version) + "</code>" +
+        (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
+        (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
+        "</h3><p>" + (item.description.empty() ? "Description unavailable" : escape(item.description)) +
+        "</p></div><div class=\"meta\"><span class=\"origin\"><a href=\"" + href("/", {{"repo", repo}}) +
+        "\">" + icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -687,9 +684,9 @@ Reply feed(const Plan& p, const Registry& registry) {
             if (!include(row.title + " " + row.date + " " + row.repo, row.date))
                 continue;
             entries += "<div><a class=\"repo\" href=\"" + change(p, "repo", row.repo) + "\">" + icon("repo") +
-                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + overlay_link(row.repo) + "<details><summary>" +
-                       escape(row.title) + icon("down") + "</summary><pre>" + escape(row.body) +
-                       "</pre></details></div></div>";
+                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + overlay_link(row.repo) +
+                       "<details><summary>" + escape(row.title) + icon("down") + "</summary><pre>" +
+                       escape(row.body) + "</pre></details></div></div>";
         }
     } else {
         for (const auto& row : registry.glsa) {
@@ -792,10 +789,40 @@ string check_icon(const string& label, const std::optional<Check>& check) {
            "</span>";
 }
 
-string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n, bool expanded) {
+// Keep the text of the registry entry intact for copying. Only link public transports.
+string definition_html(string_view input, bool json) {
+    string html = "<pre class=\"definition\"><code>";
+    while (!input.empty()) {
+        size_t length = 1;
+        if (input.starts_with("https://") || input.starts_with("http://") || input.starts_with("git://") ||
+            input.starts_with("rsync://")) {
+            length = std::min(input.size(), input.find_first_of(" \"'<>\t\r\n"));
+            const string address(input.substr(0, length));
+            if (address.find_first_of("?#") != string::npos || outside(address, address).empty())
+                html += "[redacted URL]";
+            else
+                html += "<a href=\"" + escape(address) + "\"" + new_tab + ">" + escape(address) + "</a>";
+        } else if ((!json && input.front() == '<') || (json && input.front() == '"')) {
+            auto end = input.find(json ? '"' : '>', 1);
+            auto after = input.find_first_not_of(" \t\r\n", end + 1);
+            if (end != string_view::npos && (!json || (after < input.size() && input[after] == ':'))) {
+                length = end + 1;
+                html += "<span>" + escape(input.substr(0, length)) + "</span>";
+            } else
+                html += escape(input.substr(0, 1));
+        } else
+            html += escape(input.substr(0, 1));
+        input.remove_prefix(length);
+    }
+    return html + "</code></pre>";
+}
+
+string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n,
+                   bool expanded) {
     const auto listing = n ? Listing{} : listed_only(registry, name);
     const bool failed = contains(registry.failed, name);
-    string row = string("<details class=\"overlay\"") + (expanded ? " open" : "") + "><summary><span class=\"overlay-info\"><span "
+    string row = string("<details class=\"overlay\"") + (expanded ? " open" : "") +
+                 "><summary><span class=\"overlay-info\"><span "
                  "class=\"overlay-title\"><strong>" +
                  escape(name) + "</strong>";
     if (repo.custom || repo.official)
@@ -835,11 +862,23 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
         row += "<pre>" + escape(listing.log) + "</pre>";
     if (n && failed)
         row += "<p>Sync failed. The index uses a previous checkout.</p>";
+    for (const auto& owner : repo.owners) {
+        if (owner.name.empty() && owner.email.empty())
+            continue;
+        row += "<div>Owner · " + escape(owner.name);
+        if (!owner.email.empty())
+            row += " <a href=\"mailto:" + encode(owner.email) + "\">" + escape(owner.email) + "</a>";
+        row += "</div>";
+    }
+    if (!repo.definition.empty())
+        row += definition_html(repo.definition, repo.custom);
     bool feed_error = false;
     for (const auto& feed : repo.feeds) {
-        const auto anchor = outside(feed.url, feed.url);
-        row += "<span class=\"feed-link\">" + check_icon("Feed", Check{feed.ok, feed.error}) +
-               (anchor.empty() ? "Invalid feed URL" : anchor) + "</span>";
+        if (repo.definition.empty()) {
+            const auto anchor = outside(feed.url, feed.url);
+            row += "<span class=\"feed-link\">" + check_icon("Feed", Check{feed.ok, feed.error}) +
+                   (anchor.empty() ? "Invalid feed URL" : anchor) + "</span>";
+        }
         if (!feed.ok) {
             feed_error = true;
             row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";
@@ -949,7 +988,8 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         int n = values.at(name);
         if (overlays) {
             static const Repository unknown;
-            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n, p.args.contains("repo") && keys.size() == 1);
+            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n,
+                             p.args.contains("repo") && keys.size() == 1);
             continue;
         }
         s += "<div class=\"entry\"><div><a href=\"" +
@@ -1044,11 +1084,10 @@ string details_page(const Plan& p, const Data& data, const Registry& registry) {
     const auto& item = rows.at(0);
     string atom = item.atom;
     string s = string("<div class=\"wrap detail\"") + (data.found <= 2 ? " data-auto-expand" : "") +
-               "><a href=\"/\">Packages</a> / <a href=\"" +
-               category_url(item.category) + "\">" + escape(item.category) + "</a>" + "<h1>" +
-               escape(item.name) + "</h1><p>" + escape(item.description) +
-               "</p><div class=\"line\"><h2>Ebuilds <span class=\"counter\">" + count(data.found) +
-               "</span></h2><a href=\"" + href("/", {{"dep", atom}}) + "\"" + new_tab +
+               "><a href=\"/\">Packages</a> / <a href=\"" + category_url(item.category) + "\">" +
+               escape(item.category) + "</a>" + "<h1>" + escape(item.name) + "</h1><p>" +
+               escape(item.description) + "</p><div class=\"line\"><h2>Ebuilds <span class=\"counter\">" +
+               count(data.found) + "</span></h2><a href=\"" + href("/", {{"dep", atom}}) + "\"" + new_tab +
                ">Reverse dependencies " + icon("arrow") + "</a></div>";
     for (auto& row : rows)
         s += version(row, registry);
@@ -1069,13 +1108,13 @@ Reply source(const Plan& p, const Package& d) {
         throw ClientError(400, "Invalid ebuild filename.");
     if (param(p.args, "download") == "1")
         return {200, d.source.value(), "text/plain; charset=utf-8", filename};
-    return {200,
-            layout("/", filename,
-                   "<div class=\"wrap detail\"><a href=\"" + package_url(d) + "\">" + escape(d.atom) +
-                       "</a><div class=\"line\"><h2>" + escape(filename) + "</h2><a href=\"" +
-                       href(p.path, {{"download", "1"}}) + "\">" + icon("download") +
-                       "Download</a></div><pre class=\"panel\"><code>" + escape(d.source.value()) + "</code></pre></div>",
-                   p.indexed_at)};
+    return {200, layout("/", filename,
+                        "<div class=\"wrap detail\"><a href=\"" + package_url(d) + "\">" + escape(d.atom) +
+                            "</a><div class=\"line\"><h2>" + escape(filename) + "</h2><a href=\"" +
+                            href(p.path, {{"download", "1"}}) + "\">" + icon("download") +
+                            "Download</a></div><pre class=\"panel\"><code>" + escape(d.source.value()) +
+                            "</code></pre></div>",
+                        p.indexed_at)};
 }
 Reply about(const Plan& p) {
     string body = R"(<article class="wrap about">

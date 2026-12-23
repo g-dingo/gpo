@@ -358,3 +358,5 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 }
 .copy-code{display:block;margin:6px 0 6px auto;padding:4px 10px;color:var(--purple);background:white;border:1px solid currentColor;border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
 .copy-code:hover,.copy-code:focus-visible{background:#f2efff}
+.definition code>span{color:#b6a4ff}
+.definition code>a{color:#8eddec;text-decoration:underline}

@@ -122,7 +122,9 @@ string browse(const Repository& entry, const Source& s) {
 
 struct Custom {
     string name, url, description, homepage, type, module;
-    Names feeds;
+    Names feeds, url_sync;
+    string url_homepage, url_feed;
+    std::vector<Owner> owners;
 };
 
 Registry catalog(const string& xml, const fs::path& custom) {
@@ -135,6 +137,15 @@ Registry catalog(const string& xml, const fs::path& custom) {
         if (!component(name) || data.repos.contains(name))
             throw runtime_error("Invalid or duplicate overlay " + name);
         auto& entry = data.repos[name];
+        for (auto owner : node.children("owner"))
+            entry.owners.push_back({field(owner, "name"), field(owner, "email")});
+        const auto offset = node.offset_debug();
+        if (offset > 0) {
+            const auto start = static_cast<size_t>(offset - 1);
+            const auto stop = xml.find("</repo>", start);
+            if (stop != string::npos)
+                entry.definition = xml.substr(start, stop + 7 - start);
+        }
         entry.official = string_view(node.attribute("status").value()) == "official";
         entry.homepage = field(node, "homepage");
         entry.description = field(node, "description");
@@ -170,13 +181,23 @@ Registry catalog(const string& xml, const fs::path& custom) {
         throw runtime_error("Empty Layman registry");
     if (custom.empty())
         return data;
-    std::vector<Custom> extra;
+    std::vector<glz::raw_json> extra;
     try {
-        extra = read_json<std::vector<Custom>, true>(read_file(custom));
+        extra = read_json<std::vector<glz::raw_json>, true>(read_file(custom));
     } catch (const std::exception&) {
         throw runtime_error("Cannot read custom overlays. Expected a JSON array with name and url.");
     }
-    for (const auto& row : extra) {
+    for (const auto& raw : extra) {
+        auto row = read_json<Custom, true>(raw.str);
+        if (!row.url.empty())
+            row.url_sync.insert(row.url_sync.begin(), row.url);
+        if (row.url_sync.empty())
+            throw runtime_error("Missing custom overlay URL");
+        row.url = row.url_sync.front();
+        if (row.homepage.empty())
+            row.homepage = row.url_homepage;
+        if (!row.url_feed.empty())
+            row.feeds.push_back(row.url_feed);
         if (!component(row.name) || row.name == "all" || row.name == "layman.xml" ||
             row.name == "registry.json")
             throw runtime_error("Invalid or reserved custom overlay name");
@@ -187,12 +208,6 @@ Registry catalog(const string& xml, const fs::path& custom) {
             kind = row.url.starts_with("rsync://") ? "rsync" : "git";
         if (kind == "hg")
             kind = "mercurial";
-        Source source{kind, row.url, row.module};
-        if (kind == "cvs")
-            cvs_command(source, "checkout");
-        else if ((kind != "git" && kind != "rsync" && kind != "mercurial") || !allowed_url(row.url, kind) ||
-                 !row.module.empty())
-            throw runtime_error("Invalid custom overlay transport or URL for " + row.name);
         if (!row.homepage.empty()) {
             auto home = boost::urls::parse_uri(row.homepage);
             if (!home || home->has_userinfo() || home->host().empty() || home->has_query() ||
@@ -205,7 +220,17 @@ Registry catalog(const string& xml, const fs::path& custom) {
         entry.homepage = row.homepage;
         for (const auto& feed : row.feeds)
             entry.feeds.push_back({feed});
-        entry.sources.push_back(source);
+        entry.definition = raw.str;
+        entry.owners = std::move(row.owners);
+        for (const auto& url : row.url_sync) {
+            Source source{kind, url, row.module};
+            if (kind == "cvs")
+                cvs_command(source, "checkout");
+            else if ((kind != "git" && kind != "rsync" && kind != "mercurial") || !allowed_url(url, kind) ||
+                     !row.module.empty())
+                throw runtime_error("Invalid custom overlay transport or URL for " + row.name);
+            entry.sources.push_back(std::move(source));
+        }
     }
     return data;
 }

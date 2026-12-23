@@ -93,7 +93,7 @@ Edit `custom-overlays.json` in the project root. It starts as an empty JSON arra
 ]
 ```
 
-Use one object per overlay. Add `"feeds": ["https://example.org/commits.atom"]` to list public RSS or Atom URLs. These URLs appear on the website, so omit private tokens and credentials. The optional fields `description` and `homepage` are public. Use a URL without passwords, query strings or fragments. The default type is Git, except that a `rsync://` URL selects rsync. Set `GPO_RSYNC=1` for rsync sources. The following examples show the other formats. Substitute real names and URLs before enabling them.
+Use one object per overlay. Expanded overlay entries show the public XML or JSON definition with clickable URLs. Include optional owners as `"owners": [{"name": "Maintainer", "email": "maintainer@example.org"}]`. Either field may be omitted. For multiple sync URLs of the same transport, use `"url_sync": ["https://example.org/one.git", "https://example.org/two.git"]` instead of `url`. The aliases `url_homepage` and `url_feed` accept a single URL. Keep all values public. Add `"feeds": ["https://example.org/commits.atom"]` to list public RSS or Atom URLs. These URLs appear on the website, so omit private tokens and credentials. The optional fields `description` and `homepage` are public. Use a URL without passwords, query strings or fragments. The default type is Git, except that a `rsync://` URL selects rsync. Set `GPO_RSYNC=1` for rsync sources. The following examples show the other formats. Substitute real names and URLs before enabling them.
 
 ```json
 [
