@@ -9,3 +9,5 @@ CMakeUserPresets.json
 __pycache__/
 /refresh.log
 /logs*.txt
+
+/tmp/

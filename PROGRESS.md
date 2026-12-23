@@ -38,3 +38,21 @@ GPO disables Stacktrace. The cached Boost recipe connects stacktrace_backtrace t
 - Verify pkgcheck's targeting, caching and concurrency controls before selecting an implementation. Measure per-host request counts and refresh time. No network scans performed.
 
 The parser already exposes per-ebuild updated separately from package-wide last_updated. Use the former for overlay ordering. No tracked .clang-tidy file was found.
+
+### 2026-12-23 — pkgcheck 0.10.49 localhost benchmark
+
+Tested 12 synthetic packages with two versions each, six distinct HTTP homepages shared across packages, and a 50 ms server delay. Two URLs each returned 200, 404 and 429. Network runs used `pkgcheck scan --config false --repo REPO -j1 -t TASKS -R JsonStream --net --timeout 2 -c HomepageUrlCheck`. Ordinary runs omitted the network and check selection options. No external traffic or production data. Timings are individual observations including startup.
+
+| Run | HTTP requests | Peak concurrent requests | Elapsed |
+|---|---:|---:|---:|
+| Full, two tasks | 6 | 2 | 483 ms |
+| Immediate repeat, two tasks | 6 | 2 | 449 ms |
+| Full, four tasks | 6 | 4 | 398 ms |
+| Single package, one task | 1 | 1 | 333 ms |
+| Ordinary full scan | 0 | 0 | 299 ms |
+| Ordinary single package | 0 | 0 | 249 ms |
+
+- Each full homepage pass requested each distinct URL once. The next invocation repeated all requests, including 429 responses with Retry-After of five seconds. All concurrent requests could reach one host. The task setting alone cannot enforce a per-host request rate.
+- Both 404 and 429 appeared as DeadUrl. Preserve previous results on throttling and defer retries. The observed JSON message included the status but no retry header. Verify how to access response headers before promising exact Retry-After handling.
+- Batch changed package atoms in a single invocation to share URL checks and startup cost. Start conservatively with one network worker and two tasks total. Measure actual host traffic before increasing parallelism. Other network checks and production throughput remain untested.
+- An initial fixture lacking Manifests produced partial output followed by a scan error. Validate completion before replacing a prior report.
