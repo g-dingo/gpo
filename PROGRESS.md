@@ -34,7 +34,7 @@ GPO disables Stacktrace. The cached Boost recipe connects stacktrace_backtrace t
 
 - Compare Git and Mercurial revisions with the last successful network scan. src/sync/history.cpp already reads revisions for date tracking. Keep the network checkpoint separate so failed probes remain eligible for retry. For CVS and rsync compare relevant file content.
 - Prioritize changed packages on refresh. A whole-overlay scan on every Gentoo commit could repeat most requests. Account for metadata, eclass and master changes, deleted packages, rewritten history and scanner configuration changes.
-- Stage the initial scan and periodically revisit unchanged URLs in small batches. Keep previous results with timestamps during transient failures. Honor Retry-After, back off on 429 responses and avoid reporting rate limits as dead links.
+- The initial scan may span several days while ordinary indexing continues. Retain prior findings and display their age in Issues during transient failures. Periodically revisit unchanged URLs in small batches. Honor Retry-After, back off on 429 responses and avoid reporting rate limits as dead links.
 - Verify pkgcheck's targeting, caching and concurrency controls before selecting an implementation. Measure per-host request counts and refresh time. No network scans performed.
 
 The parser already exposes per-ebuild updated separately from package-wide last_updated. Use the former for overlay ordering. No tracked .clang-tidy file was found.
