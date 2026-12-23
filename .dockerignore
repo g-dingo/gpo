@@ -1,6 +1,9 @@
 *
 !conanfile.txt
 !CMakeLists.txt
+!cmake/
+!cmake/warnings.cmake
+!.clang-tidy
 !src/
 !src/**
 !web/

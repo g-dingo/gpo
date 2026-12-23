@@ -56,9 +56,10 @@ static bool filter_key(const string& key) {
 string encode(string_view v) {
     constexpr char digits[] = "0123456789ABCDEF";
     string out;
-    for (unsigned char c : v) {
+    for (char ch : v) {
+        const auto c = static_cast<unsigned char>(ch);
         if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~')
-            out += c;
+            out += ch;
         else {
             out += '%';
             out += digits[c >> 4];
@@ -120,10 +121,10 @@ string access_target(string_view target) {
 static string decode(string_view in, bool form = true) {
     string out;
     for (size_t i = 0; i < in.size(); ++i) {
-        unsigned char c = in[i];
+        auto c = static_cast<unsigned char>(in[i]);
         if (c == '%') {
-            if (i + 2 >= in.size() || !std::isxdigit((unsigned char)in[i + 1]) ||
-                !std::isxdigit((unsigned char)in[i + 2]))
+            if (i + 2 >= in.size() || !std::isxdigit(static_cast<unsigned char>(in[i + 1])) ||
+                !std::isxdigit(static_cast<unsigned char>(in[i + 2])))
                 throw ClientError(400, "Invalid URL encoding.");
             unsigned int n{};
             std::from_chars(in.data() + i + 1, in.data() + i + 3, n, 16);

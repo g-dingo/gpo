@@ -349,3 +349,7 @@ If the [metadata generation report](http://127.0.0.1:8080/issues?cause=generatio
 
 Portage Index is independent of Gentoo, GPO and the overlay maintainers. Ebuilds and repository metadata retain their upstream licenses.
 
+
+### Native diagnostics
+
+Optimized Linux builds enable compiler and standard library hardening by default. For local tests use a separate CMake build directory and pass `-DGPO_SANITIZE=ON` to enable AddressSanitizer and UndefinedBehaviorSanitizer. CI runs the `sanitizers` Docker build target and reports clang-tidy findings from the advisory `tidy` target. Run either locally with `docker build --target sanitizers .` or `docker build --target tidy .`.

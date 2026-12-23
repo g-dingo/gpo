@@ -68,7 +68,7 @@ string icon(const string& key) {
 string count(int64_t n) {
     auto s = std::to_string(n);
     for (int i = int(s.size()) - 3; i > 0; i -= 3)
-        s.insert(i, ",");
+        s.insert(static_cast<size_t>(i), ",");
     return s;
 }
 
@@ -607,17 +607,17 @@ Reply issues(const Plan& p, const Registry& registry) {
         const auto& title = labels.at(key);
         string bar = "<nav class=\"chips directory-filters issue-facet\" aria-label=\"" + title + "\"><b>" +
                      title + "</b>";
-        auto add = [&](const string& value, const string& title) {
+        auto add = [&](const string& value, const string& caption) {
             bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + change(p, key, value) + "\"" +
-                   (current == value ? " aria-current=\"page\"" : "") + ">" + title + " " +
+                   (current == value ? " aria-current=\"page\"" : "") + ">" + caption + " " +
                    count(totals[value]) + "</a>" +
                    (value.empty() || !exclude ? "" : omit_link(p, key, value)) + "</span>";
         };
         add("", "All");
-        for (const auto& [value, title] : options)
+        for (const auto& [value, caption] : options)
             if ((totals[value] || value == current || key == "kind") &&
                 !selected(p.args, "exclude_" + key, value))
-                add(value, title);
+                add(value, caption);
         return bar + "</nav>";
     };
     s += facet("kind", types, by_type, true) + facet("cause", issue_causes, by_cause, true) +

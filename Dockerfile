@@ -11,6 +11,7 @@ RUN conan export conan_local_packages/corral
 COPY conanfile.txt .
 RUN conan profile detect && conan install . -of build -s compiler.cppstd=23 --build=missing -c tools.build:jobs=3
 COPY CMakeLists.txt .
+COPY cmake cmake
 COPY src src
 COPY logging logging
 COPY web web
@@ -20,6 +21,20 @@ ARG GPO_REVISION_DATE
 RUN cmake -S . -B build -DGPO_REVISION="$GPO_REVISION" -DGPO_REVISION_DATE="$GPO_REVISION_DATE" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE=build/conan_toolchain.cmake \
     && cmake --build build -j 2 && ctest --test-dir build --output-on-failure
+
+# Optional checks use the same Conan graph as the release build.
+FROM cpp AS native-checks
+RUN cmake -S . -B checks -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g1 -DNDEBUG" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DGPO_SANITIZE=ON -DCMAKE_TOOLCHAIN_FILE=/src/build/conan_toolchain.cmake
+
+FROM native-checks AS sanitizers
+RUN cmake --build checks -j 2 && UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir checks --output-on-failure
+
+FROM native-checks AS tidy
+RUN apt-get update && apt-get install -y --no-install-recommends clang-tidy
+COPY .clang-tidy .
+RUN run-clang-tidy -p checks -j 2 -quiet
 
 FROM rust:1.100.1-trixie AS rust
 RUN apt-get update && apt-get install -y --no-install-recommends \
