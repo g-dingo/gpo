@@ -81,10 +81,14 @@ pub fn sources(entry: &serde_json::Value) -> impl Iterator<Item = &str> {
 }
 
 impl History {
+    /// # Errors
+    /// Returns an error when the history file cannot be opened or decoded.
     pub fn load(path: &Path) -> Result<Self> {
         Ok(serde_json::from_reader(BufReader::new(File::open(path)?))?)
     }
 
+    /// # Errors
+    /// Returns an error for missing, shallow or unreadable Git history.
     pub fn local(dir: &Path) -> Result<Self> {
         if !dir.join(".git").exists() {
             return Err("no local Git history".into());

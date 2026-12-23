@@ -102,12 +102,12 @@ fn empty_overlay_and_invalid_files_have_different_reasons() {
     let package = repo.join("app-editors/quill");
     fs::remove_file(package.join("quill-1.10.ebuild")).unwrap();
     let (rows, report) = inspect(&repo);
-    assert!(rows.is_empty());
+    assert_eq!(rows, [] as [serde_json::Value; 0]);
     assert_eq!(report["empty_repos"], serde_json::json!(["local-kit"]));
 
     fs::write(package.join("wrong-name.ebuild"), "EAPI=8\n").unwrap();
     let (rows, report) = inspect(&repo);
-    assert!(rows.is_empty());
+    assert_eq!(rows, [] as [serde_json::Value; 0]);
     assert_eq!(report["empty_repos"], serde_json::json!([]));
     assert_eq!(report["skipped"], 1);
 }
@@ -130,9 +130,9 @@ fn compatibility_is_local_and_preserves_real_ebuild_eapi() {
     let eapi = repo.join("profiles/eapi");
     for old in [None, Some("0"), Some("2"), Some("4")] {
         if let Some(old) = old {
-            fs::write(&eapi, old).unwrap()
+            fs::write(&eapi, old).unwrap();
         } else {
-            fs::remove_file(&eapi).unwrap()
+            fs::remove_file(&eapi).unwrap();
         }
         let (rows, report) = inspect(&repo);
         assert_eq!(rows.len(), 1);

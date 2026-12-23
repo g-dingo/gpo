@@ -31,7 +31,9 @@ COPY parser/src src
 COPY parser/tests tests
 COPY fixtures /fixtures
 ENV CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_STRIP=symbols
-RUN cargo build --locked --release && cargo test --locked --release
+RUN rustup component add clippy \
+    && cargo clippy --locked --all-targets --release -- -D warnings -W clippy::pedantic \
+    && cargo build --locked --release && cargo test --locked --release
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

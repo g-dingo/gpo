@@ -118,7 +118,7 @@ descriptions can be in multiple languages, english must be visible always, other
 <!-- 36. (totally out of scope) licenses issue scanner for all packages, I suppose. Could be added to "Issues" as another source -->
 <!-- 37. (in very late phase if everything else is done) write docs for API (it exists already, just not documented well, but one can find it via F12 in any contemporary browser) (in very late phase, since it may change significantly). Also, if web still will be on C++, probably we should try using g++-16 or clang-bloomberg with "reflection" and maybe somehow write an openapi.json generator, so that we could have a swagger. -->
 38. Add more stuff to `.clang-tidy` and enable more warnings for c++ code. Disable unrelated warnings like object is not under shared ptr for a coroutine (because it doesn't matter for corral, since it works in way that it is impossible to access a "local" data if you don't see it). Add pass to clang-tidy to CI, but only as warning somehow, i.e. it shouldn't mark CI red, but warned (is it even possible on github?).
-39. for rust code clippy, if it wasn't run before lol
+39. [x] for rust code clippy, if it wasn't run before lol
 40. c++ stuff should use hardened stdlib and compiler (everything). less unfindable memory issues. Maybe we also should run tests in CI with ASAN for parts written in c++
 41. (not only admin) Maybe let sitemap.xml and related files (robots.txt ?) be somehow cached by outer reverse-proxy nginx, so that it doesn't reach our web front? can it speedup anything? nginx maybe won't be better than any
 42. [x] in `/ebuild/hash` add a copy to clipboard button. Also, clipboard stuff should be in all UI code blocks elsewhere, including "Overlays" and "Issues" tab.

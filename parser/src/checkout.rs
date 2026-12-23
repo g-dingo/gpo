@@ -20,7 +20,7 @@ pub const LEGACY: &[&str] = &[
 
 fn entries(dir: &Path) -> std::io::Result<Vec<fs::DirEntry>> {
     let mut list = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
-    list.sort_unstable_by_key(|e| e.file_name());
+    list.sort_unstable_by_key(std::fs::DirEntry::file_name);
     Ok(list)
 }
 
