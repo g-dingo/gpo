@@ -174,7 +174,7 @@ void diagnostics() {
     auto first = render(plan("/issues?repo=example&kind=invalid", "demo"), {}, report).body;
     check(first.find("<script>") == string::npos && first.find("&lt;script&gt;") != string::npos,
           "escaped issues");
-    check(first.contains("href=\"https://example.com/overlay\""), "issue links to homepage");
+    check(first.contains("href=\"/overlays?repo=example\""), "issue links to overlay");
     check(first.find("fatal: &lt;script&gt;log&lt;/script&gt;") != string::npos, "escaped error details");
     check(first.find("item-25") == string::npos && first.find("item-24") != string::npos, "issue page size");
     check(first.find("kind=invalid&amp;page=2&amp;repo=example") != string::npos,
@@ -235,7 +235,7 @@ void html() {
         {"offline", "unavailable", "Sync", {}, "Could not sync", "Skipped", "HTTP 404 <missing>"});
     auto why = render(plan("/overlays", "demo"), {}, unavailable).body;
     check(why.contains("Listed only") && why.contains("HTTP 404 &lt;missing&gt;"), "inline reason");
-    check(render(plan("/issues", "demo"), {}, unavailable).body.contains("href=\"git://example.org/a.git\""),
+    check(why.contains("href=\"git://example.org/a.git\"") && render(plan("/issues", "demo"), {}, unavailable).body.contains("href=\"/overlays?repo=offline\""),
           "clone URL fallback");
     auto& previous = unavailable.repos["offline"];
     previous.source_url = previous.sources.front().url;

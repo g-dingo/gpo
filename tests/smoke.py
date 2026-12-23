@@ -88,7 +88,10 @@ class IndexTests(unittest.TestCase):
         for path in ["/?repo=local-kit&q=quill", "/newest?repo=local-kit"]:
             html = fetch(path)[0]
             self.assertIn('href="/?repo=local-kit"', html)
-            self.assertIn('href="https://example.org/local-kit"', html)
+            self.assertIn('href="/overlays?repo=local-kit"', html)
+        detail = fetch("/overlays?repo=local-kit")[0]
+        self.assertIn('<details class="overlay" open>', detail)
+        self.assertIn('href="https://example.org/local-kit"', detail)
         directory = fetch("/overlays?source=layman")[0]
         self.assertIn("example.org/retired.git", directory)
         self.assertIn("git@example.org:gentoo.git", directory)
@@ -150,8 +153,8 @@ class IndexTests(unittest.TestCase):
         self.assertIn("Non-public feed address", issues)
         self.assertIn("fatal:", page)
         self.assertNotIn("/tmp/", page)
-        self.assertIn('href="https://example.org/gone.git"', fetch("/issues?repo=gone")[0])
-        self.assertIn('href="https://example.org/retired"', fetch("/issues?repo=gentoo")[0])
+        self.assertIn('href="/overlays?repo=gone"', fetch("/issues?repo=gone")[0])
+        self.assertIn('href="/overlays?repo=gentoo"', fetch("/issues?repo=gentoo")[0])
         nav = fetch("/")[0].split("</header>")[0]
         self.assertIn('href="/news"', nav)
         self.assertIn('href="/glsa"', nav)
@@ -315,7 +318,7 @@ class IndexTests(unittest.TestCase):
         summaries = re.findall(r'<summary class="release-head">(.*?)</summary>', html)
         self.assertEqual(len(summaries), 2)
         self.assertIn('=app-editors/quill-1.10::', summaries[0])
-        self.assertIn('href="https://example.org/local-kit"', summaries[0])
+        self.assertIn('href="/overlays?repo=local-kit"', summaries[0])
         self.assertIn('Added in Git · 13 Sep 2020', summaries[0])
         self.assertIn("Keywords", html)
         self.assertTrue(all("Keywords" not in row for row in summaries))

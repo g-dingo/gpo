@@ -135,34 +135,8 @@ string repository_url(const Registry& registry, const string& repo) {
     return {};
 }
 
-string issue_link(const Registry& registry, const string& name) {
-    auto entry = registry.repos.find(name);
-    if (entry == registry.repos.end())
-        return {};
-    auto& repo = entry->second;
-    if (auto link = outside(repo.homepage, "Homepage"); !link.empty())
-        return link;
-    if (auto link = outside(repo.source_url, "Repository"); !link.empty())
-        return link;
-    // A failed sync has no winning source. Use the first public registry URL.
-    for (const auto& s : repo.sources)
-        if (auto link = outside(s.url, "Repository"); !link.empty())
-            return link;
-    if (auto link = outside(repo.repository, "Repository"); !link.empty())
-        return link;
-    // A pserver root is not a browser URL. Expose its exact spelling on click.
-    for (const auto& s : repo.sources) {
-        if (s.type == "cvs" && s.url.contains('@') && !s.url.contains("://")) {
-            string_view root = s.url;
-            if (root.starts_with(":pserver:"))
-                root.remove_prefix(9);
-            if (root.substr(0, root.find('@')).contains(':'))
-                continue;
-            return "<details class=\"cvs-source\"><summary>CVS source " + icon("down") + "</summary><code>" +
-                   escape(s.url) + (s.module.empty() ? "" : " " + escape(s.module)) + "</code></details>";
-        }
-    }
-    return {};
+string overlay_link(const string& name, const string& label = "Links") {
+    return "<a class=\"out\" href=\"" + href("/overlays", {{"repo", name}}) + "\">" + escape(label) + "</a>";
 }
 
 string date_label(const Package& item) {
@@ -218,7 +192,7 @@ bool filter_visible(const Plan& p, const string& key) {
         return key == "repo" || key == "kind" || key == "cause" || key == "outcome";
     if (p.directory == "news")
         return key == "repo";
-    return p.directory == "repo" && (key == "source" || key == "status");
+    return p.directory == "repo" && (key == "source" || key == "status" || key == "repo");
 }
 
 string search_controls(const Plan& p, const string& placeholder) {
@@ -522,7 +496,7 @@ string package_row(const Package& item, const Registry& registry, int64_t now) {
                (item.description.empty() ? "Description unavailable" : escape(item.description)) +
                "</p></div><div class=\"meta\"><span class=\"origin\"><a href=\"" +
                href("/", {{"repo", repo}}) + "\">" + icon("repo") + escape(repo) + "</a>" +
-               outside(repository_url(registry, repo), "Repository") + "</span><small>";
+               overlay_link(repo) + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -616,7 +590,7 @@ Reply issues(const Plan& p, const Registry& registry) {
         const string label = param(types, type, "Other");
         entries += "<article class=\"entry issue\"><div><div class=\"issue-title\"><strong>" + subject +
                    "</strong><a class=\"repo\" href=\"" + change(p, "repo", origin) + "\">" + icon("repo") +
-                   escape(origin) + "</a>" + omit_link(p, "repo", origin) + issue_link(registry, origin) +
+                   escape(origin) + "</a>" + omit_link(p, "repo", origin) + overlay_link(origin) +
                    "</div><p>" + escape(issue.message) + "</p>";
         if (auto log = issue.log; !log.empty())
             entries += "<details class=\"diagnostic\"><summary>Error log " + icon("down") +
@@ -713,7 +687,7 @@ Reply feed(const Plan& p, const Registry& registry) {
             if (!include(row.title + " " + row.date + " " + row.repo, row.date))
                 continue;
             entries += "<div><a class=\"repo\" href=\"" + change(p, "repo", row.repo) + "\">" + icon("repo") +
-                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + "<details><summary>" +
+                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + overlay_link(row.repo) + "<details><summary>" +
                        escape(row.title) + icon("down") + "</summary><pre>" + escape(row.body) +
                        "</pre></details></div></div>";
         }
@@ -818,10 +792,10 @@ string check_icon(const string& label, const std::optional<Check>& check) {
            "</span>";
 }
 
-string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n) {
+string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n, bool expanded) {
     const auto listing = n ? Listing{} : listed_only(registry, name);
     const bool failed = contains(registry.failed, name);
-    string row = "<details class=\"overlay\"><summary><span class=\"overlay-info\"><span "
+    string row = string("<details class=\"overlay\"") + (expanded ? " open" : "") + "><summary><span class=\"overlay-info\"><span "
                  "class=\"overlay-title\"><strong>" +
                  escape(name) + "</strong>";
     if (repo.custom || repo.official)
@@ -928,6 +902,8 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         if (!q.empty() && lower(name + " " + description(name)).find(q) == string::npos)
             continue;
         if (overlays) {
+            if (!matches(p.args, "repo", name))
+                continue;
             const bool custom = entries.contains(name) && entries.at(name).custom;
             const bool status_matches = status.empty() || status == (n ? "indexed" : "listed");
             if (status_matches)
@@ -973,7 +949,7 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         int n = values.at(name);
         if (overlays) {
             static const Repository unknown;
-            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n);
+            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n, p.args.contains("repo") && keys.size() == 1);
             continue;
         }
         s += "<div class=\"entry\"><div><a href=\"" +
@@ -996,10 +972,8 @@ string metadata(const string& label, const string& value) {
 }
 string version(const Package& item, const Registry& registry) {
     string id = escape(item.id), repo = item.repo, path = "/ebuild/" + id;
-    string link = outside(repository_url(registry, repo), repo);
+    string link = overlay_link(repo, repo);
     const auto filter = href("/", {{"repo", repo}});
-    if (link.empty())
-        link = "<a href=\"" + filter + "\">" + escape(repo) + "</a>";
     string out =
         "<details id=\"v" + id +
         "\" class=\"panel release\"><summary class=\"release-head\">"
