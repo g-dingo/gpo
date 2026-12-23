@@ -1,4 +1,5 @@
 #include "sync.hpp"
+#include <gpo/log.hpp>
 #include "codec.hpp"
 #include <boost/url.hpp>
 #include <pugixml.hpp>
@@ -241,7 +242,7 @@ string feed_error(string_view error) {
 
 // Probe only public transports that the sync service can actually use.
 // No check downloads another tree or tries SSH credentials.
-Task<void> check_source(Client& client, Source& source) {
+Task<void> check_source(Client& client, const string& name, Source& source) {
     if (source.check)
         co_return;
     const auto& url = source.url;
@@ -271,6 +272,8 @@ Task<void> check_source(Client& client, Source& source) {
         source.check = Check{false, "Unsupported transport"};
         co_return;
     }
+    auto started = Clock::now();
+    QUILL_LOG_INFO(app_logger, "Probing {} via {} {}", name, source.type, log_url(source));
     try {
         bool output = false;
         co_await client.run(
@@ -283,15 +286,19 @@ Task<void> check_source(Client& client, Source& source) {
             Check{false, string_view(e.what()).contains("timed out") ? "Check timed out"
                                                                      : "Anonymous access check failed"};
     }
+    QUILL_LOG_INFO(app_logger, "Probe {} via {} {} in {} ms: {}", name, source.type, log_url(source),
+                   elapsed_ms(started), source.check->ok ? "OK" : source.check->error);
 }
 
 struct SourceQueue {
-    std::vector<Source*> items;
+    std::vector<std::pair<string, Source*>> items;
     size_t cursor = 0;
 };
 Task<void> source_worker(Client& client, SourceQueue& q) {
-    while (q.cursor < q.items.size())
-        co_await check_source(client, *q.items.at(q.cursor++));
+    while (q.cursor < q.items.size()) {
+        auto& [name, source] = q.items.at(q.cursor++);
+        co_await check_source(client, name, *source);
+    }
 }
 
 struct FeedQueue {
@@ -328,7 +335,7 @@ Task<void> check_sources(Client& client, Registry& data) {
     for (auto& [name, repo] : data.repos)
         for (auto& source : repo.sources)
             if (!source.check)
-                queue.items.push_back(&source);
+                queue.items.emplace_back(name, &source);
     if (queue.items.empty())
         co_return;
     CORRAL_WITH_NURSERY(workers) {

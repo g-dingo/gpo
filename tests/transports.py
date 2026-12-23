@@ -414,6 +414,12 @@ def test(base, services):
         {"name": "other-git", "url": sources["gentoo"][1]}]))
     custom = ["gpo-sync", "--xml", registry, "--state", state, "--list", "--custom-overlays", extra]
     listed = subprocess.check_output(custom, env=ENV, timeout=15)
+    for level in ("trace_l3", "trace_l2", "trace_l1", "debug", "info", "notice", "warning", "error", "critical", "none"):
+        assert subprocess.check_output(custom, env={**ENV, "GPO_LOG_LEVEL": "invalid",
+                                                   "GPO_SYNC_LOG_LEVEL": level}, timeout=15) == listed
+    for level in ("backtrace", "invalid"):
+        assert subprocess.run(custom, env={**ENV, "GPO_LOG_LEVEL": level},
+                              capture_output=True, timeout=15).returncode == 1
     assert all(name in listed for name in (b"other-cvs", b"other-hg", b"other-git"))
     # Validate the same flags that gpo-job passes, including precedence over
     # standalone environment defaults. --list keeps these checks offline.
@@ -435,7 +441,8 @@ def test(base, services):
         assert subprocess.run(custom, env=ENV, capture_output=True, timeout=15).returncode == 1
 
     args = ("gpo-sync", "--xml", base_url + "/start", "--state", state, "--rsync", "--jobs", "3", "all")
-    run(base, *args)
+    logged = subprocess.run(args, cwd=base, env=ENV, capture_output=True, check=True, timeout=100)
+    assert b"Syncing gentoo via git " in logged.stderr and b"Synced gentoo via git in " in logged.stderr
     result = json.loads((state / "registry.json").read_text())
     assert result["selected"][0] == "gentoo"
     assert not result["history_errors"], result["history_errors"]

@@ -1,4 +1,5 @@
 #include "sync.hpp"
+#include <gpo/log.hpp>
 #include "codec.hpp"
 #include <algorithm>
 #include <charconv>
@@ -196,6 +197,8 @@ Task<void> sync_one(Client& client, const string& name, Repository& entry) {
     };
     std::stable_sort(candidates.begin(), candidates.end(), [&](auto a, auto b) { return tier(a) < tier(b); });
     for (auto src : candidates) {
+        const auto started = Clock::now();
+        QUILL_LOG_INFO(app_logger, "Syncing {} via {} {}", name, src->type, log_url(*src));
         try {
             if (src->type == "git" && src->url == last && full_clone(dest, src->url) &&
                 co_await refresh_git(client, dest, src->url)) {
@@ -206,6 +209,8 @@ Task<void> sync_one(Client& client, const string& name, Repository& entry) {
             co_await checkout(client, *src, stage);
             src->check = Check{true, {}};
         } catch (const std::exception& e) {
+            QUILL_LOG_WARNING(app_logger, "Syncing {} via {} {} failed after {} ms", name, src->type,
+                              log_url(*src), elapsed_ms(started));
             src->check = Check{false, "Checkout failed"};
             errors += src->url + "\n" + e.what() + "\n";
             fs::remove_all(stage);
@@ -253,11 +258,12 @@ Task<void> worker(Client& client, Queue& q) {
     while (q.cursor < q.pending.size()) {
         const auto& name = q.pending[q.cursor++];
         auto& entry = data.repos.at(name);
+        const auto started = Clock::now();
         try {
             co_await sync_one(client, name, entry);
         } catch (const std::exception& e) {
             data.sync_errors[name] = diagnostic(e.what());
-            std::cerr << "Skipped " << name << ": " << e.what() << '\n';
+            QUILL_LOG_WARNING(app_logger, "Skipped {}: {}", name, e.what());
             if (client.cfg.keep && reuse(client.cfg.state, name, entry))
                 data.selected.push_back(name);
             continue;
@@ -267,11 +273,11 @@ Task<void> worker(Client& client, Queue& q) {
                 co_await update_history(client, name, entry);
             } catch (const std::exception& e) {
                 data.history_errors[name] = diagnostic(e.what());
-                std::cerr << name << ": history unavailable\n" << e.what() << '\n';
+                QUILL_LOG_WARNING(app_logger, "{}: history unavailable: {}", name, e.what());
             }
         }
         data.selected.push_back(name);
-        std::cerr << "Synced " << name << " via " << entry.transport << '\n';
+        QUILL_LOG_INFO(app_logger, "Synced {} via {} in {} ms", name, entry.transport, elapsed_ms(started));
     }
 }
 
@@ -320,13 +326,14 @@ Task<void> synchronize(Client& client) {
     co_await check_feeds(client, data);
     read_metadata(cfg.state / "repos", data);
     publish(cfg.state / "registry.json", write_json(data));
-    std::cerr << data.selected.size() << " selected, " << data.failed.size() << " sync failures\n";
+    QUILL_LOG_INFO(app_logger, "{} selected, {} sync failures", data.selected.size(), data.failed.size());
 }
 } // namespace gpo::syncer
 
 int main(int argc, char** argv) {
     using namespace gpo::syncer;
     try {
+        gpo::Logging logging("SYNC");
         auto cfg = options(argc, argv);
         std::signal(SIGPIPE, SIG_IGN);
         setenv("LC_ALL", "C.UTF-8", 1);

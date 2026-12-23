@@ -55,7 +55,7 @@ static Task<Wire> prepare(Backend& backend, string method, string target, string
         if (response.status != 503 || !response.body.contains("Not Ready or Lagging") || attempt == 30)
             co_return response;
         if (!attempt)
-            std::cerr << "Waiting for Typesense to finish recovery\n";
+            QUILL_LOG_WARNING(app_logger, "Waiting for Typesense to finish recovery");
         co_await corral::sleepFor(backend.io, std::chrono::seconds(2));
     }
 }
@@ -105,7 +105,7 @@ Task<void> Backend::index(string file) {
             require_success(resp);
             total += check_import(resp.body, n);
             if (total % 5000 == 0)
-                std::cerr << "Imported " << total << '\n';
+                QUILL_LOG_INFO(app_logger, "Imported {}", total);
         }
         if (!total || input.bad() || !input.eof())
             throw std::runtime_error("Incomplete snapshot read");
@@ -125,20 +125,20 @@ Task<void> Backend::index(string file) {
         try {
             co_await request("DELETE", collection);
         } catch (...) {
-            std::cerr << "Check unused collection " << name << '\n';
+            QUILL_LOG_WARNING(app_logger, "Check unused collection {}", name);
         }
         std::rethrow_exception(failure);
     }
     // Never delete the staged collection after an ambiguous alias write.
     Alias pointer{name};
     require_success(co_await request("PUT", alias, write_json(pointer)));
-    std::cerr << "Published " << total << " ebuilds to " << config.collection << '\n';
+    QUILL_LOG_INFO(app_logger, "Published {} ebuilds to {}", total, config.collection);
     if (previous.starts_with(prefix) && previous.size() > prefix.size() &&
         previous.find_first_not_of("0123456789", prefix.size()) == string::npos) {
         try {
             require_success(co_await request("DELETE", "/collections/" + previous + "?compact_store=true"));
         } catch (const std::exception& e) {
-            std::cerr << "Old collection retained: " << e.what() << '\n';
+            QUILL_LOG_WARNING(app_logger, "Old collection retained: {}", e.what());
         }
     }
 }
@@ -176,7 +176,7 @@ static Task<int64_t> publication_time(Backend& backend) {
         else if (response && response->status == 404)
             backend.last_indexed_at = 0;
     } catch (const std::exception& e) {
-        QUILL_LOG_WARNING(web_logger, "Unable to read publication time: {}", e.what());
+        QUILL_LOG_WARNING(app_logger, "Unable to read publication time: {}", e.what());
     }
     co_return backend.last_indexed_at;
 }
@@ -247,7 +247,7 @@ Task<Reply> Backend::handle(string target, bool live) {
     } catch (const ClientError& e) {
         co_return error_page(e.status, e.what(), api, last_indexed_at);
     } catch (const std::exception& e) {
-        QUILL_LOG_ERROR(web_logger, "Request failed: {}", e.what());
+        QUILL_LOG_ERROR(app_logger, "Request failed: {}", e.what());
         co_return error_page(503, "The package index is unavailable. Try again shortly.", api,
                              last_indexed_at);
     }
@@ -258,11 +258,12 @@ int main(int argc, char** argv) {
     try {
         std::signal(SIGPIPE, SIG_IGN);
         asio::io_context io(1);
+        const bool web = argc == 2 && string_view(argv[1]) == "serve";
+        Logging logging(web ? "WEB" : "INDEX", web ? env("GPO_LOG_FILE", "logs.txt") : "");
         Backend backend{io, settings()};
         if (argc == 3 && string_view(argv[1]) == "index") {
             corral::run(io, backend.index(argv[2]));
         } else if (argc == 2 && string_view(argv[1]) == "serve") {
-            WebLogging logging(env("GPO_LOG_FILE", "logs.txt"));
             if (std::ifstream catalog(backend.config.registry); catalog)
                 backend.registry = read_snapshot<Registry>(catalog);
             if (std::ifstream report(env("GPO_ISSUES", "output/issues.json")); report)

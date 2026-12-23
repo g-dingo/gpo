@@ -3,6 +3,7 @@
 #include <corral/asio.h>
 #include <corral/corral.h>
 #include <boost/asio/ssl/context.hpp>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -12,6 +13,17 @@ namespace fs = std::filesystem;
 namespace asio = boost::asio;
 using corral::Task;
 using std::runtime_error;
+
+using Clock = std::chrono::steady_clock;
+inline auto elapsed_ms(Clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+}
+inline string log_url(const Source& source) {
+    auto url = source.url.substr(0, source.url.find_first_of("?#"));
+    if (url.contains('@') || url.find_first_of("\r\n") != string::npos)
+        return "[redacted]";
+    return url;
+}
 
 struct Settings {
     fs::path state = "state", custom;

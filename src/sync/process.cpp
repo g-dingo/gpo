@@ -1,4 +1,5 @@
 #include "sync.hpp"
+#include <gpo/log.hpp>
 #include <boost/process/v2/process.hpp>
 #include <boost/process/v2/stdio.hpp>
 #include <boost/process/v2/start_dir.hpp>
@@ -116,6 +117,7 @@ Task<void> Client::run(fs::path cwd, Names words, std::function<void(string_view
         if (*status == 0)
             co_return;
         if (!attempt && retry && transient(error)) {
+            QUILL_LOG_WARNING(app_logger, "Retrying {} in 2 seconds in {}", operation, cwd.string());
             co_await corral::sleepFor(io, std::chrono::seconds(2));
             continue;
         }

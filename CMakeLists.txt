@@ -25,7 +25,7 @@ target_link_libraries(gpo PRIVATE gpo_logging gpo_core corral::corral Boost::hea
 add_executable(gpo-sync src/sync/main.cpp src/sync/catalog.cpp src/sync/process.cpp
     src/sync/download.cpp src/sync/history.cpp src/sync/git.cpp)
 target_include_directories(gpo-sync PRIVATE src)
-target_link_libraries(gpo-sync PRIVATE corral::corral Boost::process Boost::url
+target_link_libraries(gpo-sync PRIVATE gpo_logging corral::corral Boost::process Boost::url
     OpenSSL::SSL OpenSSL::Crypto pugixml::pugixml glaze::glaze Threads::Threads)
 install(TARGETS gpo gpo-sync RUNTIME DESTINATION bin)
 

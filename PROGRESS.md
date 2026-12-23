@@ -137,3 +137,7 @@ Exact atoms plus MetadataUrlCheck alone returned exit 2 with no matching checks.
 4. Full-data release pilot and performance measurements. Decide hosting and deployment only from those results.
 
 No full-data release test, production network scan, remote workflow, paid resource, or container migration has been performed.
+
+## Implementation
+
+- #1 Shared Quill configuration for web, sync and index. Sync attempts, probes, retries, failures and durations are visible by default. Added service-level overrides and transport assertions. Compose and refresh tests passed.

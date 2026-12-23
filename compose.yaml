@@ -7,6 +7,7 @@ x-app: &app
   security_opt: ["no-new-privileges:true"]
 
 x-search: &search
+  GPO_LOG_LEVEL: ${GPO_LOG_LEVEL:-info}
   TYPESENSE_HOST: typesense
   TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-local-gpo-dev-key}
   GPO_COLLECTION: ${GPO_COLLECTION:-gpo_packages}
@@ -25,6 +26,8 @@ services:
     <<: *app
     command: ["gpo-job", "sync"]
     environment:
+      GPO_LOG_LEVEL: ${GPO_LOG_LEVEL:-info}
+      GPO_SYNC_LOG_LEVEL: ${GPO_SYNC_LOG_LEVEL:-}
       GPO_REPOS: ${GPO_REPOS:-gentoo guru}
       GPO_XML: ${GPO_XML:-}
       GPO_CUSTOM_OVERLAYS: /etc/gpo-custom-overlays.json
@@ -67,7 +70,9 @@ services:
       typesense: {condition: service_started}
       scan: {condition: service_completed_successfully}
     command: ["gpo-job", "index"]
-    environment: *search
+    environment:
+      <<: *search
+      GPO_INDEX_LOG_LEVEL: ${GPO_INDEX_LOG_LEVEL:-}
     volumes: [snapshots:/output]
     networks: [backend]
 
@@ -77,6 +82,7 @@ services:
       index: {condition: service_completed_successfully}
     environment:
       <<: *search
+      GPO_WEB_LOG_LEVEL: ${GPO_WEB_LOG_LEVEL:-}
       GPO_LISTEN: 0.0.0.0
       GPO_PUBLIC_URL: ${GPO_PUBLIC_URL:-http://127.0.0.1:${GPO_PORT:-8080}}
       GPO_REGISTRY: /state/registry.json

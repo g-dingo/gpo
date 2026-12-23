@@ -78,7 +78,7 @@ Work strictly within this checkout. Do not explore other local directories. If n
 
 ## Original backlog
 
-1. Making logging of syncing better ( now is only `synced overlay_name` , add `syncing overlay_name via git via schema://link` ,  `syncing overlay_name via git via schema://link failed` , `syncing overlay_name via git just to check: via schema://link` )
+1. [x] Making logging of syncing better ( now is only `synced overlay_name` , add `syncing overlay_name via git via schema://link` ,  `syncing overlay_name via git via schema://link failed` , `syncing overlay_name via git just to check: via schema://link` )
 2. Add a date of last version (or commit date) of the deployed project at the bottom bar of website.
 3. If many overlays propose a package, provide a list of them instead of last overlay with link to it in "Packages" tab
 <!-- 4. Checking whether `/sitemap.xml` is correct. SEO stuff. Needs running our own crawler, better a specialized software (I know a guy btw) -->
