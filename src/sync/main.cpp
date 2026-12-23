@@ -290,6 +290,50 @@ Task<void> pool(Client& client, Queue& q) {
 }
 } // namespace
 
+Task<void> gentoo_news(Client& client, Registry& data) {
+    const auto* setting = std::getenv("GPO_NEWS_URL");
+    // A caller supplying a fixture registry opts into external news explicitly.
+    if ((!setting || !*setting) && !client.cfg.xml.empty())
+        co_return;
+    const string url = setting && *setting ? setting : "https://github.com/gentoo/gentoo-news.git";
+    if (url == "off")
+        co_return;
+    if (!allowed_url(url, "git"))
+        throw runtime_error("Invalid GPO_NEWS_URL");
+    const auto cache = client.cfg.state / "news.json";
+    const auto stage = client.cfg.state / "work/.gentoo-news";
+    std::vector<News> archive;
+    try {
+        fs::remove_all(stage);
+        QUILL_LOG_INFO(app_logger, "Syncing Gentoo news via git {}", url);
+        co_await client.run(stage.parent_path(), args("git", "clone", "--quiet", "--no-recurse-submodules",
+                                                      "--", url, stage.filename().string()));
+        archive = read_news(stage, "gentoo");
+        if (archive.empty())
+            throw runtime_error("No readable news items");
+        publish(cache, write_json(archive));
+    } catch (const std::exception& e) {
+        QUILL_LOG_WARNING(app_logger, "Gentoo news refresh failed: {}", e.what());
+        if (fs::is_regular_file(fs::symlink_status(cache))) {
+            try {
+                archive = read_json<std::vector<News>>(read_file(cache));
+            } catch (const std::exception& error) {
+                QUILL_LOG_WARNING(app_logger, "Unreadable Gentoo news cache: {}", error.what());
+            }
+        }
+        data.news_warning =
+            archive.empty() ? "Gentoo news archive unavailable." : "Showing cached Gentoo news.";
+    }
+    for (auto& item : archive) {
+        if (std::ranges::none_of(data.news,
+                                 [&](const News& row) { return row.repo == "gentoo" && row.id == item.id; }))
+            data.news.push_back(std::move(item));
+    }
+    std::ranges::stable_sort(data.news, [](const News& a, const News& b) {
+        return std::tie(a.date, a.id) > std::tie(b.date, b.id);
+    });
+}
+
 Task<void> synchronize(Client& client) {
     const auto& cfg = client.cfg;
     for (auto sub : {"repos", "managed", "identities", "work", "previous", "history"})
@@ -325,6 +369,7 @@ Task<void> synchronize(Client& client) {
     co_await check_sources(client, data);
     co_await check_feeds(client, data);
     read_metadata(cfg.state / "repos", data);
+    co_await gentoo_news(client, data);
     publish(cfg.state / "registry.json", write_json(data));
     QUILL_LOG_INFO(app_logger, "{} selected, {} sync failures", data.selected.size(), data.failed.size());
 }

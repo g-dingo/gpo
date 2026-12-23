@@ -33,6 +33,7 @@ services:
       GPO_LOG_LEVEL: ${GPO_LOG_LEVEL:-info}
       GPO_SYNC_LOG_LEVEL: ${GPO_SYNC_LOG_LEVEL:-}
       GPO_REPOS: ${GPO_REPOS:-gentoo guru}
+      GPO_NEWS_URL: ${GPO_NEWS_URL:-}
       GPO_XML: ${GPO_XML:-}
       GPO_CUSTOM_OVERLAYS: /etc/gpo-custom-overlays.json
       GPO_HISTORY: ${GPO_HISTORY:-1}

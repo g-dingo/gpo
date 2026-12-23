@@ -325,6 +325,8 @@ Plan plan(string_view target, const string& collection) {
         p.args.emplace("sort", "updated");
         return p;
     }
+    if (p.path.starts_with("/news/"))
+        return p;
     if (p.path == "/about" || p.path == "/api/filters")
         return p;
     const auto base = "/collections/" + collection;

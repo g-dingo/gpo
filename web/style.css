@@ -367,3 +367,7 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 .tile.music,.tile.gamepad{background:#ffedef;color:#ae4064}
 .tile.flask,.tile.database{background:#e2f6ef;color:#116e59}
 .tile.chip,.tile.mail{background:#e6eeff;color:#425daf}
+.news-filter{display:flex;align-items:center;justify-content:space-between;padding:6px;gap:8px;overflow-wrap:anywhere}
+.columns>.catalog{width:100%;margin:0;min-width:0}
+.bulletin h3{margin:8px 0}
+.bulletin pre{overflow-wrap:anywhere}

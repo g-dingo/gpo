@@ -55,6 +55,7 @@ Task<void> clone_git(Client&, const fs::path& dir, const string& url);
 Task<bool> refresh_git(Client&, const fs::path& dir, const string& url);
 Names cvs_command(const Source& source, const fs::path& stage);
 Registry catalog(const string& xml, const fs::path& custom);
+std::vector<News> read_news(const fs::path& directory, const string& name);
 void read_metadata(const fs::path& repos, Registry& registry);
 Task<void> check_sources(Client&, Registry&);
 Task<void> check_feeds(Client&, Registry&);

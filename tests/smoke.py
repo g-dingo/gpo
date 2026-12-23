@@ -489,6 +489,12 @@ class IndexTests(unittest.TestCase):
         all_news = fetch("/news")[0]
         self.assertLess(all_news.index("Toolchain update"), all_news.index("Example repository"))
         self.assertIn("Editor update", all_news)
+        self.assertIn('href="/news/local-kit/2026-02-02-toolchain"', all_news)
+        self.assertIn("Duplicate translation", fetch("/news/local-kit/2026-02-02-toolchain")[0])
+        article = fetch("/news/gentoo/2024-01-01-external")[0]
+        self.assertIn("Author: Fixture", article)
+        self.assertIn("Keyword: amd64", article)
+        self.assertIn("External news.", article)
         self.assertNotIn("Duplicate translation", all_news)
         self.assertIn('href="/news?repo=local-kit"', all_news)
         local = fetch("/news?repo=local-kit")[0]

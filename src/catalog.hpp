@@ -37,6 +37,8 @@ struct Repository {
 };
 struct News {
     string id, date, title, body, repo = "gentoo", lang = "en";
+    Names authors, conditions;
+    Params translations;
 };
 struct VersionRange {
     string range, version, slot;
@@ -65,6 +67,7 @@ struct Registry {
     Params flags, sync_errors, history_errors;
     bool history = true;
     std::vector<News> news;
+    string news_warning;
     std::vector<Advisory> glsa;
     std::optional<Report> report;
 };

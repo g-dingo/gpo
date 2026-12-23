@@ -405,6 +405,57 @@ static string feed_text(const fs::path& path) {
     return data;
 }
 
+std::vector<News> read_news(const fs::path& directory, const string& name) {
+    std::vector<News> news;
+    for (auto& folder : children(directory)) {
+        auto id = folder.filename().string();
+        if (!component(id))
+            continue;
+        auto files = children(folder);
+        auto en = folder / (id + ".en.txt");
+        std::ranges::sort(files, [&](const auto& a, const auto& b) {
+            return std::pair{a != en, a} < std::pair{b != en, b};
+        });
+        News preferred;
+        for (auto& translation : files) {
+            string file = translation.filename().string();
+            if (!file.starts_with(id + ".") || !file.ends_with(".txt") || file.size() <= id.size() + 5)
+                continue;
+            News item;
+            item.id = id;
+            item.repo = name;
+            item.lang = file.substr(id.size() + 1, file.size() - id.size() - 5);
+            if (!component(item.lang))
+                continue;
+            item.body = feed_text(translation);
+            std::istringstream lines(item.body);
+            for (string line; std::getline(lines, line) && !clean(line).empty();) {
+                if (line.starts_with("\xef\xbb\xbf"))
+                    line.erase(0, 3);
+                if (line.starts_with("Author:"))
+                    item.authors.push_back(clean(line.substr(7)));
+                if (line.starts_with("Display-If-"))
+                    item.conditions.push_back(clean(line.substr(11)));
+                if (line.starts_with("Posted:"))
+                    item.date = clean(line.substr(7));
+                if (line.starts_with("Title:"))
+                    item.title = clean(line.substr(6));
+            }
+            if (item.date.empty() && id.size() >= 10 && id[4] == '-' && id[7] == '-')
+                item.date = id.substr(0, 10);
+            if (item.title.empty() || item.date.empty())
+                continue;
+            if (preferred.id.empty())
+                preferred = std::move(item);
+            else
+                preferred.translations[item.lang] = std::move(item.body);
+        }
+        if (!preferred.id.empty())
+            news.push_back(std::move(preferred));
+    }
+    return news;
+}
+
 void read_metadata(const fs::path& repos, Registry& data) {
     for (const auto& name : data.selected) {
         auto repo = repos / name;
@@ -420,43 +471,8 @@ void read_metadata(const fs::path& repos, Registry& data) {
         auto meta = repo / "metadata";
         if (fs::is_symlink(meta, ec))
             continue;
-        for (auto& folder : children(meta / "news")) {
-            auto id = folder.filename().string();
-            if (!component(id))
-                continue;
-            auto files = children(folder);
-            auto en = folder / (id + ".en.txt");
-            std::ranges::sort(files, [&](const auto& a, const auto& b) {
-                return std::pair{a != en, a} < std::pair{b != en, b};
-            });
-            for (auto& translation : files) {
-                string file = translation.filename().string();
-                if (!file.starts_with(id + ".") || !file.ends_with(".txt") || file.size() <= id.size() + 5)
-                    continue;
-                News item;
-                item.id = id;
-                item.repo = name;
-                item.lang = file.substr(id.size() + 1, file.size() - id.size() - 5);
-                if (!component(item.lang))
-                    continue;
-                item.body = feed_text(translation);
-                std::istringstream lines(item.body);
-                for (string line; std::getline(lines, line) && !clean(line).empty();) {
-                    if (line.starts_with("\xef\xbb\xbf"))
-                        line.erase(0, 3);
-                    if (line.starts_with("Posted:"))
-                        item.date = clean(line.substr(7));
-                    if (line.starts_with("Title:"))
-                        item.title = clean(line.substr(6));
-                }
-                if (item.date.empty() && id.size() >= 10 && id[4] == '-' && id[7] == '-')
-                    item.date = id.substr(0, 10);
-                if (item.title.empty() || item.date.empty())
-                    continue;
-                data.news.push_back(std::move(item));
-                break;
-            }
-        }
+        for (auto& item : read_news(meta / "news", name))
+            data.news.push_back(std::move(item));
         if (name != "gentoo")
             continue;
         for (auto& path : children(meta / "glsa")) {

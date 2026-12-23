@@ -43,8 +43,10 @@ const string logo =
 
 string icon(const string& key) {
     static const Params paths{
-        {"gamepad", "M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6ZM6 10h4M8 8v4m7-1h.1M18 9h.1"},
-        {"music", "M9 17V6l11-3v11M9 9l11-3M9 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Zm11-3a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Z"},
+        {"gamepad", "M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6ZM6 10h4M8 "
+                    "8v4m7-1h.1M18 9h.1"},
+        {"music", "M9 17V6l11-3v11M9 9l11-3M9 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Zm11-3a3.5 2.5 0 1 1-7 0 "
+                  "3.5 2.5 0 1 1 7 0Z"},
         {"flask", "M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8m-6 3h.1"},
         {"editor", "m4 16 12-12q2-2 4 0t0 4L8 20l-5 1ZM14 6l4 4M4 16l4 4"},
         {"chip", "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"},
@@ -483,9 +485,9 @@ string package_icon(const string& category) {
     auto prefix = category.substr(0, category.find('-'));
     if (category == "dev-python")
         return R"(<span class="tile code"><svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3776ab" d="M7 6V4Q7 1 12 1t5 3v5q0 2-2 2H9q-4 0-4 5H4q-3 0-3-5t3-5h8V5H7Z"/><path fill="#efb928" d="M17 18v2q0 3-5 3t-5-3v-5q0-2 2-2h6q4 0 4-5h1q3 0 3 5t-3 5h-8v1h5Z"/><g fill="white"><circle cx="9.5" cy="3.5" r="1"/><circle cx="14.5" cy="20.5" r="1"/></g></svg></span>)";
-    static const Params special{{"app-editors", "editor"}, {"dev-db", "database"},
-                                {"sys-kernel", "chip"}, {"media-sound", "music"},
-                                {"games", "gamepad"}, {"sci", "flask"}, {"mail", "mail"}};
+    static const Params special{{"app-editors", "editor"}, {"dev-db", "database"}, {"sys-kernel", "chip"},
+                                {"media-sound", "music"},  {"games", "gamepad"},   {"sci", "flask"},
+                                {"mail", "mail"}};
     if (special.contains(category) || special.contains(prefix)) {
         const auto& choice = special.at(special.contains(category) ? category : prefix);
         return "<span class=\"tile " + choice + "\">" + icon(choice) + "</span>";
@@ -502,8 +504,8 @@ string package_row(const Package& item, const Names& names, int64_t now) {
     string origins;
     for (size_t i = 0; i < std::min(names.size(), size_t{2}); ++i) {
         const auto& repo = names[i];
-        origins += "<span class=\"provider\"><a href=\"" + href("/", {{"repo", repo}}) +
-                   "\">" + icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span>";
+        origins += "<span class=\"provider\"><a href=\"" + href("/", {{"repo", repo}}) + "\">" +
+                   icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span>";
     }
     if (names.size() > 2) {
         string rest;
@@ -515,14 +517,14 @@ string package_row(const Package& item, const Names& names, int64_t now) {
     }
 
     const auto atom = package_url(item);
-    string s =
-        "<article class=\"row\">" + package_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
-        atom + "\"><span>" + escape(item.category) + "/</span>" + escape(item.name) + "</a>" +
-        "<code class=\"version\">" + escape(item.version) + "</code>" +
-        (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
-        (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
-        "</h3><p>" + (item.description.empty() ? "Description unavailable" : escape(item.description)) +
-        "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
+    string s = "<article class=\"row\">" + package_icon(item.category) +
+               "<div class=\"primary\"><h3><a href=\"" + atom + "\"><span>" + escape(item.category) +
+               "/</span>" + escape(item.name) + "</a>" + "<code class=\"version\">" + escape(item.version) +
+               "</code>" + (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
+               (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
+               "</h3><p>" +
+               (item.description.empty() ? "Description unavailable" : escape(item.description)) +
+               "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -553,7 +555,8 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
              "indexed overlays. Future dates appear last.</p>";
     s += "<div class=\"panel\">";
     for (const auto& row : data.items)
-        s += package_row(row, data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo}, p.now);
+        s += package_row(
+            row, data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo}, p.now);
     if (data.items.empty())
         s += "<div class=\"empty\"><h3>No matching packages</h3><p>Try a shorter query or clear a "
              "filter.</p><a href=\"/\">Browse all packages</a></div>";
@@ -692,6 +695,49 @@ string glsa_packages(const Advisory& row) {
     return out;
 }
 
+string news_path(const News& item) {
+    return "/news/" + encode(item.repo) + "/" + encode(item.id);
+}
+
+Reply news_article(const Plan& p, const Registry& registry) {
+    for (const auto& item : registry.news) {
+        if (p.path != "/news/" + item.repo + "/" + item.id)
+            continue;
+        string body = "<article class=\"wrap detail bulletin\"><a href=\"/news\">Overlays' news</a> · " +
+                      overlay_link(item.repo, item.repo) + "<h1>" + escape(item.title) + "</h1><p>" +
+                      escape(item.date) + " · " + escape(item.lang) + "</p>";
+        for (const auto& author : item.authors)
+            body += "<p>Author: " + escape(author) + "</p>";
+        if (!item.conditions.empty()) {
+            body += "<h2>Applies to</h2><ul>";
+            for (const auto& rule : item.conditions)
+                body += "<li>" + escape(rule) + "</li>";
+            body += "</ul>";
+        }
+        body += "<pre lang=\"" + escape(item.lang) + "\">" + escape(item.body) + "</pre>";
+        for (const auto& [lang, text] : item.translations)
+            body += "<details><summary>Translation · " + escape(lang) + "</summary><pre lang=\"" +
+                    escape(lang) + "\">" + escape(text) + "</pre></details>";
+        if (item.repo == "gentoo")
+            body += outside("https://github.com/gentoo/gentoo-news/blob/master/README",
+                            "News credits and license");
+        return {200, layout("/news", item.title, body + "</article>", p.indexed_at)};
+    }
+    throw ClientError(404, "News item not found.");
+}
+
+string news_sidebar(const Plan& p, const Registry& registry, const string& q) {
+    std::map<string, int> counts;
+    for (const auto& item : registry.news)
+        if (q.empty() || lower(item.title + " " + item.date + " " + item.repo).contains(q))
+            ++counts[item.repo];
+    string sidebar = "<div class=\"wrap columns\"><aside class=\"filters\"><h2>Overlays</h2>";
+    for (const auto& [name, total] : counts)
+        sidebar += "<div class=\"news-filter\"><a href=\"" + change(p, "repo", name) + "\">" + escape(name) +
+                   " · " + count(total) + "</a>" + omit_link(p, "repo", name) + "</div>";
+    return sidebar + "</aside>";
+}
+
 Reply feed(const Plan& p, const Registry& registry) {
     const bool news = p.path == "/news";
     const string title = news ? "Overlays' news" : "Security advisories";
@@ -714,7 +760,8 @@ Reply feed(const Plan& p, const Registry& registry) {
                 continue;
             entries += "<div><a class=\"repo\" href=\"" + change(p, "repo", row.repo) + "\">" + icon("repo") +
                        escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + overlay_link(row.repo) +
-                       "<details><summary>" + escape(row.title) + icon("down") + "</summary><pre>" +
+                       "<h3><a href=\"" + news_path(row) + "\">" + escape(row.title) +
+                       "</a></h3><details><summary>Read here" + icon("down") + "</summary><pre>" +
                        escape(row.body) + "</pre></details></div></div>";
         }
     } else {
@@ -743,12 +790,16 @@ Reply feed(const Plan& p, const Registry& registry) {
     return search_page(
         p, title,
         hero(p, title, news ? "Filter by title, overlay or date" : "Filter by package, title or GLSA ID"),
-        "<section class=\"wrap catalog\"><div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") +
+        (news ? news_sidebar(p, registry, q) : string{}) +
+            (news && !registry.news_warning.empty()
+                 ? "<p class=\"note\">" + escape(registry.news_warning) + "</p>"
+                 : string{}) +
+            "<section class=\"wrap catalog\"><div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") +
             "<span class=\"counter\">" + count(total) + "</span></h2>" +
             outside(news ? "https://www.gentoo.org/support/news-items/" : "https://security.gentoo.org/glsa/",
                     "Gentoo archive") +
             "</div>" + (news ? chips(p) : "") + "<div class=\"panel\">" + entries + "</div>" +
-            pager(p, total) + "</section>");
+            pager(p, total) + "</section>" + (news ? "</div>" : ""));
 }
 
 struct Listing {
@@ -1190,6 +1241,8 @@ Reply render(const Plan& p, const Data& data, const Registry& registry) {
         return {200, details_page(p, data, registry)};
     if (p.path == "/issues")
         return issues(p, registry);
+    if (p.path.starts_with("/news/"))
+        return news_article(p, registry);
     if (p.path == "/news" || p.path == "/glsa")
         return feed(p, registry);
     if (!p.directory.empty())

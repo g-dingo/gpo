@@ -53,6 +53,15 @@ git -C "$kit" add -f app-editors/archive
 GIT_AUTHOR_DATE="@1600000001 +0000" GIT_COMMITTER_DATE="@4070908800 +0000" \
   git -C "$kit" -c user.name=Tests -c user.email=tests@example.org \
   -c commit.gpgsign=false commit -qm "Future timestamp"
+# External news lives at the archive root, separate from metadata/news.
+archive="$tmp/news.git"
+git init -q "$archive"
+mkdir -p "$archive/2024-01-01-external"
+printf '%s\n' 'Title: Archived Gentoo notice' 'Posted: 2024-01-01' 'Author: Fixture' \
+    'Display-If-Keyword: amd64' '' 'External news.' > "$archive/2024-01-01-external/2024-01-01-external.en.txt"
+git -C "$archive" add -f .
+git -C "$archive" -c user.name=Tests -c user.email=tests@example.org -c commit.gpgsign=false commit -qm News
+export GPO_NEWS_URL=https://example.org/news.git
 export TEST_GIT="$(command -v git)" TEST_ORIGIN="$tmp"
 cat > "$tmp/git" <<'GIT'
 #!/bin/sh

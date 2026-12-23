@@ -149,3 +149,4 @@ No full-data release test, production network scan, remote workflow, paid resour
 - #35 Owner contacts, original highlighted registry definitions and alternate custom source fields. Native fixture pipeline and all 26 HTTP tests passed with Typesense 30.2.
 - #3, #18 Matching overlay ordering with keyboard and hover details, plus locally embedded category icons. CTest and the 27-test HTTP suite passed.
 - #23 Published exact-name dictionaries and JS suggestions. All 28 HTTP tests and CTest passed. Refresh the scanner report to enable validation on existing installations.
+- #24 Added a dedicated Gentoo archive import with stale cache, per-item pages, translations and sidebar. The local Git archive fixture and all 28 HTTP tests passed. No live archive sync was run.
