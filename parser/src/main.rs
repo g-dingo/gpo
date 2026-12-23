@@ -768,6 +768,7 @@ impl ScanContext<'_> {
                     row.as_object_mut()
                         .unwrap()
                         .append(base.as_object_mut().unwrap());
+                    report.record_filters(&row);
                     report.partial += usize::from(row["partial"] == true);
                     report.dated += usize::from(added > 0);
                     serde_json::to_writer(&mut out, &row)?;

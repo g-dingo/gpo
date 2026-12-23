@@ -157,9 +157,48 @@
     }
     schedule(event);
   });
+  // Only complete the last comma-separated name. The server validates exact
+  // values against the published vocabulary even when JavaScript is disabled.
+  let suggestionTimer, suggesting;
+  function suggest(field) {
+    clearTimeout(suggestionTimer);
+    suggesting?.abort();
+    const id = "suggest-" + field.name;
+    let list = document.getElementById(id);
+    if (!list) {
+      list = document.createElement("datalist");
+      list.id = id;
+      field.after(list);
+      field.setAttribute("list", id);
+      field.autocomplete = "off";
+    }
+    list.replaceChildren();
+    const value = field.value;
+    const prefix = value.slice(0, value.lastIndexOf(",") + 1);
+    const q = value.slice(prefix.length).trimStart();
+    const params = new URLSearchParams({field: field.name.replace(/^exclude_/, ""), q});
+    suggestionTimer = setTimeout(async () => {
+      suggesting = new AbortController();
+      try {
+        const response = await fetch("/api/filters?" + params, {signal: suggesting.signal});
+        if (!response.ok) return;
+        const names = await response.json();
+        if (field.isConnected && field.value === value)
+          list.replaceChildren(...names.map(name => new Option(prefix + name, prefix + name)));
+      } catch {
+        // Native exact-name submission remains available.
+      }
+    }, 140);
+  }
+  results.addEventListener("focusin", event => {
+    if (event.target.matches(".by-name input")) suggest(event.target);
+  });
   // Keep a pending response from overwriting an unfinished exact name.
   results.addEventListener("input", event => {
-    if (event.target.matches(".by-name input")) cancel();
+    if (event.target.matches(".by-name input")) {
+      cancel();
+      if (!event.isComposing) suggest(event.target);
+    }
   });
   input.addEventListener("input", schedule);
   input.addEventListener("compositionend", schedule);

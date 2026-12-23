@@ -102,7 +102,7 @@ descriptions can be in multiple languages, english must be visible always, other
 <!-- 20. Should crawlers be ban hammered? The meta's crawler is so f...ing dumb,  it says to not go through fucking filters, yet it does. f... them . Also Google does something weird as well. Maybe links to `/ebuild/hash` should be `noindex` or something -->
 <!-- 21. (admin) logrotate on VPS, just because. -->
 22. [x] In "Packages" when clicking on a package, if only one or two ebuilds, it should expand them automatically, at least in JS-enabled version.o
-23. In "Packages", filtering by USE flags by name should fail if no such were to begin with, not silently fail and tell "nothing found". Same for "categories" filters and other filters in most places where it makes sense
+23. [x] In "Packages", filtering by USE flags by name should fail if no such were to begin with, not silently fail and tell "nothing found". Same for "categories" filters and other filters in most places where it makes sense
 24. "Overlays' news" tab should have a filter by overlay on the left as well. Also, the items should be clickable to a new separate page. Also, news from ::gentoo should be synced and parsed from its archive, I suppose, because now no news from it in the tab.
 <!-- 25. (later) if we don't find a vps solution from our uni, I would like to add a "donate" button on the right of navbar (in place where currently "Gentoo ->" is) with info regarding how much it costs to run it on the vps and payment options and what is the current "balance" regarding this indexer. -->
 <!-- 26. (admin) disable SSH by password. Password there is uncrackable , but yeah, it should be key based. -->

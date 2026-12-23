@@ -57,6 +57,7 @@ struct Report {
     std::vector<Issue> issues;
     int indexed = 0, partial = 0, skipped = 0, dated = 0;
     Names empty_repos;
+    std::map<string, Names> filters;
 };
 struct Registry {
     std::map<string, Repository> repos;

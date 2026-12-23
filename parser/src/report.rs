@@ -2,6 +2,7 @@
 use gpo_scan::diagnostic::public_log;
 use pkgcraft::dep::Cpv;
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize)]
 pub struct Issue {
@@ -40,9 +41,38 @@ pub struct Report {
     pub skipped: usize,
     pub dated: usize,
     pub empty_repos: Vec<String>,
+    pub filters: BTreeMap<&'static str, BTreeSet<String>>,
 }
 
 impl Report {
+    pub fn record_filters(&mut self, row: &serde_json::Value) {
+        for key in ["repo", "category"] {
+            if let Some(name) = row[key].as_str() {
+                self.filters.entry(key).or_default().insert(name.to_owned());
+            }
+        }
+        let deps = self.filters.entry("dep").or_default();
+        if let Some(atom) = row["atom"].as_str() {
+            deps.insert(atom.to_owned());
+        }
+        for (key, field) in [("arch", "arch"), ("flag", "flags"), ("dep", "deps")] {
+            let names = self.filters.entry(key).or_default();
+            for name in row[field]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+            {
+                let name = if key == "arch" {
+                    name.trim_start_matches(['~', '-'])
+                } else {
+                    name
+                };
+                names.insert(name.to_owned());
+            }
+        }
+    }
+
     pub fn has_skipped_files(&self, repo: &str) -> bool {
         self.issues.iter().any(|issue| {
             issue.repo == repo && issue.action == "Skipped" && issue.subject.ends_with(".ebuild")

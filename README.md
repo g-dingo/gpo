@@ -36,7 +36,7 @@ Package rows show up to two matching overlays ordered by the most recently modif
 
 ### Combining and excluding filters
 
-On **Packages**, tick the box beside a category, overlay, USE flag or dependency to include it. Select **−** to exclude it. Active exclusions appear in red above the results. Click a filter chip to remove one value. **Reset** clears all filters and keeps the query and sort order. With JavaScript enabled, changes take effect automatically. **Reset** is the first chip when filters are active. Press Enter to submit an exact name. With JavaScript disabled, select any combination of checkboxes and press **Apply filters**.
+On **Packages**, tick the box beside a category, overlay, USE flag or dependency to include it. Select **−** to exclude it. Active exclusions appear in red above the results. Click a filter chip to remove one value. **Reset** clears all filters and keeps the query and sort order. With JavaScript enabled, changes take effect automatically. **Reset** is the first chip when filters are active. Press Enter to submit an exact name. JavaScript suggests names as you type. With a refreshed scan report, unknown filters return HTTP 400, while combinations of valid names can return zero matches. With JavaScript disabled, select any combination of checkboxes and press **Apply filters**.
 
 Each architecture has one clickable row. `amd64` and `arm64` come first. Click anywhere on a row or press Enter with the row focused. Each click advances one step and applies the change, including with JavaScript off. In `w3m`, focus the native button such as `[amd64]` and press Enter. The state beside it changes while the search, sort order and other filters are preserved.
 

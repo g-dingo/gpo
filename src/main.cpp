@@ -256,6 +256,46 @@ Task<Reply> Backend::sitemap(const string& path) {
     co_return Reply{200, sitemaps[page], "application/xml; charset=utf-8"};
 }
 
+static void validate_names(const Plan& p, const Registry& registry) {
+    for (const auto& [key, value] : p.args) {
+        const auto field = key.starts_with("exclude_") ? key.substr(8) : key;
+        if (field == "repo" && !registry.repos.empty() && !registry.repos.contains(value))
+            throw ClientError(400, "Unknown overlay: " + value);
+        if (!p.grouped || !registry.report || (!p.category_path.empty() && field == "category"))
+            continue;
+        const auto& vocabulary = registry.report->filters;
+        const auto it = vocabulary.find(field);
+        if (it == vocabulary.end())
+            continue;
+        const auto name = field == "arch" ? architecture(value) : value;
+        if (!std::ranges::binary_search(it->second, name)) {
+            const auto label = field == "flag" ? "USE flag" : field == "dep" ? "dependency" :
+                               field == "arch" ? "architecture" : field;
+            throw ClientError(400, "Unknown " + label + ": " + name);
+        }
+    }
+}
+
+static Reply suggestions(const Plan& p, const Registry& registry) {
+    auto field = param(p.args, "field");
+    Names names;
+    if (registry.report && registry.report->filters.contains(field)) {
+        auto prefix = param(p.args, "q");
+        const auto& values = registry.report->filters.at(field);
+        for (auto it = std::ranges::lower_bound(values, prefix); it != values.end() &&
+             it->starts_with(prefix) && names.size() < 12; ++it)
+            names.push_back(*it);
+        if (names.size() < 12 && prefix.size() >= 2)
+            for (const auto& name : values) {
+                if (!name.starts_with(prefix) && name.contains(prefix))
+                    names.push_back(name);
+                if (names.size() == 12)
+                    break;
+            }
+    }
+    return {200, write_json(names), "application/json; charset=utf-8"};
+}
+
 Task<Reply> Backend::handle(string target, bool live) {
     bool api = target.starts_with("/api/") || target == "/healthz";
     try {
@@ -267,6 +307,9 @@ Task<Reply> Backend::handle(string target, bool live) {
             (path.starts_with("/sitemap-") && path.ends_with(".xml") && path.find('/', 1) == string::npos))
             co_return co_await sitemap(path);
         auto p = plan(target, config.collection);
+        if (p.path == "/api/filters")
+            co_return suggestions(p, registry);
+        validate_names(p, registry);
         p.origin = config.origin;
         if (p.path == "/newest")
             co_return Reply{.status = 301, .body = {}, .location = url("/", p.args)};

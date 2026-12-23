@@ -226,6 +226,16 @@ class IndexTests(unittest.TestCase):
         self.assertIn('href="/app-editors/quill"', body)
         self.assertNotIn('href="/app-editors/archive"', body)
 
+    def test_exact_names(self):
+        self.assertEqual(api("/api/filters?field=flag&q=spe"), ["spell"])
+        self.assertIn("dev-libs/ink", api("/api/filters?field=dep&q=ink"))
+        self.assertEqual(api("/api/search?flag=spell&repo=local-kit")["found"], 0)
+        self.assertEqual(api("/api/search?q=never-ever")["found"], 0)
+        for key in ("flag", "exclude_flag", "repo", "category", "exclude_category", "arch"):
+            with self.assertRaises(HTTPError) as error:
+                fetch("/?" + key + "=never-ever")
+            self.assertEqual(error.exception.code, 400)
+
     def test_filter_controls(self):
         query = "/?q=quill&arch=amd64&arch=~arm64&exclude_repo=local-kit&exclude_flag=markdown"
         html = fetch(query)[0]

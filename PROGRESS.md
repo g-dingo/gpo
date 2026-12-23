@@ -148,3 +148,4 @@ No full-data release test, production network scan, remote workflow, paid resour
 - #38 and part of #40 Compiler warnings, advisory clang-tidy configuration and CI builds for sanitizer tests. CTest passed in optimized and ASan/UBSan builds. GCC 16 and the Gentoo container migration are pending.
 - #35 Owner contacts, original highlighted registry definitions and alternate custom source fields. Native fixture pipeline and all 26 HTTP tests passed with Typesense 30.2.
 - #3, #18 Matching overlay ordering with keyboard and hover details, plus locally embedded category icons. CTest and the 27-test HTTP suite passed.
+- #23 Published exact-name dictionaries and JS suggestions. All 28 HTTP tests and CTest passed. Refresh the scanner report to enable validation on existing installations.
