@@ -212,6 +212,9 @@ void html() {
     check(s.find("<script>") == string::npos && s.find("&lt;script&gt;") != string::npos, "escaped metadata");
     check(s.find("&lt;img&gt;") != string::npos, "escaped query");
     check(s.find("method=\"get\"") != string::npos, "native search form");
+    data.providers["app-test/foo"] = {"gentoo", "guru", "extra", "more"};
+    auto many = render(p, data, unsafe).body;
+    check(many.contains("title=\"extra, more\"") && many.contains(">+2<"), "additional overlay tooltip");
     auto about = plan("/about", "demo");
     about.indexed_at = 1630000000;
     auto info = render(about, {}, {}).body;

@@ -418,6 +418,11 @@ Plan plan(string_view target, const string& collection) {
         string filters = package_filters(p.args);
         if (!filters.empty())
             ts["filter_by"] = filters;
+        if (!p.api) {
+            p.provider_params = ts;
+            p.provider_params.erase("group_by");
+            p.provider_params.erase("group_limit");
+        }
         ts["include_fields"] = "id,name,atom,category,repo,description,keywords,version,added,updated,"
                                "first_seen,last_updated,date_source,live,masked,partial,keyword_conflict";
         ts["facet_by"] = "repo,category,arch,flags,atom";

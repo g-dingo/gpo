@@ -27,6 +27,7 @@ struct Data {
     int found = 0, page = 1, per_page = 20, took_ms = 0, total_ebuilds = 0;
     std::vector<Package> items;
     Facets facets;
+    std::map<string, Names> providers;
 };
 struct Field {
     string name, type;
@@ -72,6 +73,7 @@ struct Plan {
     Query args;
     string target; // Empty for local assets.
     string category_choices, repo_choices;
+    Params provider_params;
     bool empty_filter = false;
     string directory;
     int page = 1, limit = 20;

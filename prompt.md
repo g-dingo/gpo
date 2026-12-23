@@ -80,7 +80,7 @@ Work strictly within this checkout. Do not explore other local directories. If n
 
 1. [x] Making logging of syncing better ( now is only `synced overlay_name` , add `syncing overlay_name via git via schema://link` ,  `syncing overlay_name via git via schema://link failed` , `syncing overlay_name via git just to check: via schema://link` )
 2. [x] Add a date of last version (or commit date) of the deployed project at the bottom bar of website.
-3. If many overlays propose a package, provide a list of them instead of last overlay with link to it in "Packages" tab
+3. [x] If many overlays propose a package, provide a list of them instead of last overlay with link to it in "Packages" tab
 <!-- 4. Checking whether `/sitemap.xml` is correct. SEO stuff. Needs running our own crawler, better a specialized software (I know a guy btw) -->
 <!-- 5. Fix CI ? Probably fixed now -->
 6. in "Overlays" mark overlay `Probably unmaintained` (on yellowish background) if last commit date is 1 year ago. If on github or whatever it is somehow marked "archived", then `Archived` on orange-ish background-color . Adding filtering to "Overlays" and "Issues" for this. Adding marks for ebuilds from such overlays in "Packages"
@@ -97,7 +97,7 @@ descriptions can be in multiple languages, english must be visible always, other
 15. [x] Move link `gentoo.org` to the bottom bar.
 <!-- 16. pkgcraft : check whether unreleased version from current master works and whether it fixed something -->
 17. [x] In "Packages" clicking "more overlays" or anything that is "more ..." is kinda unpleasant. At least in JS-enabled browsers, when clicking such button, it should merge with top options that were before, so one would scroll over all options, not over not-the-ones-on-top. It is a problem not only in "Packages" btw
-18. Maybe more icons diversity in "Packages" ? They are great!
+18. [x] Maybe more icons diversity in "Packages" ? They are great!
 19. checking c++ codebase: whether using std::expected beneficiary? In terms of performance vs readability. Overall performance stuff : can typesense be fast via running on better hardware (currently every request via typesense takes 19 ms on average and this is something one may feel during testing) ? Where could we get a better hardware without me paying more for the VPS ? Does Uni Graz or TU Graz provide an option?
 <!-- 20. Should crawlers be ban hammered? The meta's crawler is so f...ing dumb,  it says to not go through fucking filters, yet it does. f... them . Also Google does something weird as well. Maybe links to `/ebuild/hash` should be `noindex` or something -->
 <!-- 21. (admin) logrotate on VPS, just because. -->

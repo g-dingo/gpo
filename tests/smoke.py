@@ -84,6 +84,14 @@ class IndexTests(unittest.TestCase):
                                   r'gentoo/api-gentoo-org/blob/master/files/overlays/repositories\.xml" '
                                   r'aria-label="[^"]+"[^>]*><svg')
 
+    def test_matching_overlay_order(self):
+        def providers(url):
+            html = fetch(url)[0].split('<article class="row">', 1)[1].split('</article>', 1)[0]
+            return re.findall(r'href="/overlays\?repo=([^"]+)"', html)
+        self.assertEqual(providers("/?q=quill"), ["gentoo", "local-kit"])
+        self.assertEqual(providers("/?q=quill&repo=local-kit"), ["local-kit"])
+        self.assertEqual(providers("/?q=quill&flag=spell"), ["gentoo"])
+
     def test_repository_links(self):
         for path in ["/?repo=local-kit&q=quill", "/newest?repo=local-kit"]:
             html = fetch(path)[0]

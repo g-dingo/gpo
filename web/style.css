@@ -360,3 +360,10 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 .copy-code:hover,.copy-code:focus-visible{background:#f2efff}
 .definition code>span{color:#b6a4ff}
 .definition code>a{color:#8eddec;text-decoration:underline}
+.provider{display:inline-flex;gap:6px;flex-wrap:wrap}
+.extra-repos{position:relative;cursor:help;color:var(--purple)}
+.extra-repos [role=tooltip]{display:none;position:absolute;z-index:5;right:0;top:100%;width:min(270px,65vw);padding:10px;background:#23243b;color:white;border-radius:8px;overflow-wrap:anywhere;text-align:left}
+.extra-repos:is(:hover,:focus) [role=tooltip]{display:block}
+.tile.music,.tile.gamepad{background:#ffedef;color:#ae4064}
+.tile.flask,.tile.database{background:#e2f6ef;color:#116e59}
+.tile.chip,.tile.mail{background:#e6eeff;color:#425daf}

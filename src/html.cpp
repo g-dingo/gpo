@@ -43,6 +43,13 @@ const string logo =
 
 string icon(const string& key) {
     static const Params paths{
+        {"gamepad", "M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6ZM6 10h4M8 8v4m7-1h.1M18 9h.1"},
+        {"music", "M9 17V6l11-3v11M9 9l11-3M9 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Zm11-3a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Z"},
+        {"flask", "M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8m-6 3h.1"},
+        {"editor", "m4 16 12-12q2-2 4 0t0 4L8 20l-5 1ZM14 6l4 4M4 16l4 4"},
+        {"chip", "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"},
+        {"database", "M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm0 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0"},
+        {"mail", "M3 5h18v14H3zM3 6l9 7 9-7"},
         {"search", "M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2 6 5 5"},
         {"filters", "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 4h4v4H7zM13 10h4v4h-4zM9 16h4v4H9z"},
         {"clock", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2"},
@@ -474,6 +481,15 @@ string sort_menu(const Plan& p) {
 }
 string package_icon(const string& category) {
     auto prefix = category.substr(0, category.find('-'));
+    if (category == "dev-python")
+        return R"(<span class="tile code"><svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3776ab" d="M7 6V4Q7 1 12 1t5 3v5q0 2-2 2H9q-4 0-4 5H4q-3 0-3-5t3-5h8V5H7Z"/><path fill="#efb928" d="M17 18v2q0 3-5 3t-5-3v-5q0-2 2-2h6q4 0 4-5h1q3 0 3 5t-3 5h-8v1h5Z"/><g fill="white"><circle cx="9.5" cy="3.5" r="1"/><circle cx="14.5" cy="20.5" r="1"/></g></svg></span>)";
+    static const Params special{{"app-editors", "editor"}, {"dev-db", "database"},
+                                {"sys-kernel", "chip"}, {"media-sound", "music"},
+                                {"games", "gamepad"}, {"sci", "flask"}, {"mail", "mail"}};
+    if (special.contains(category) || special.contains(prefix)) {
+        const auto& choice = special.at(special.contains(category) ? category : prefix);
+        return "<span class=\"tile " + choice + "\">" + icon(choice) + "</span>";
+    }
     string kind = prefix == "dev"                      ? "code"
                   : prefix == "net" || prefix == "www" ? "globe"
                   : prefix == "media"                  ? "film"
@@ -482,8 +498,22 @@ string package_icon(const string& category) {
                                                        : "box";
     return "<span class=\"tile " + kind + "\">" + icon(kind) + "</span>";
 }
-string package_row(const Package& item, const Registry& registry, int64_t now) {
-    const string repo = item.repo;
+string package_row(const Package& item, const Names& names, int64_t now) {
+    string origins;
+    for (size_t i = 0; i < std::min(names.size(), size_t{2}); ++i) {
+        const auto& repo = names[i];
+        origins += "<span class=\"provider\"><a href=\"" + href("/", {{"repo", repo}}) +
+                   "\">" + icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span>";
+    }
+    if (names.size() > 2) {
+        string rest;
+        for (size_t i = 2; i < names.size(); ++i)
+            rest += (i == 2 ? "" : ", ") + escape(names[i]);
+        origins += "<span class=\"extra-repos\" tabindex=\"0\" title=\"" + rest +
+                   "\" aria-label=\"Other overlays: " + rest + "\">+" + std::to_string(names.size() - 2) +
+                   "<span role=\"tooltip\">" + rest + "</span></span>";
+    }
+
     const auto atom = package_url(item);
     string s =
         "<article class=\"row\">" + package_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
@@ -492,8 +522,7 @@ string package_row(const Package& item, const Registry& registry, int64_t now) {
         (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
         (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
         "</h3><p>" + (item.description.empty() ? "Description unavailable" : escape(item.description)) +
-        "</p></div><div class=\"meta\"><span class=\"origin\"><a href=\"" + href("/", {{"repo", repo}}) +
-        "\">" + icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span><small>";
+        "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -524,7 +553,7 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
              "indexed overlays. Future dates appear last.</p>";
     s += "<div class=\"panel\">";
     for (const auto& row : data.items)
-        s += package_row(row, registry, p.now);
+        s += package_row(row, data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo}, p.now);
     if (data.items.empty())
         s += "<div class=\"empty\"><h3>No matching packages</h3><p>Try a shorter query or clear a "
              "filter.</p><a href=\"/\">Browse all packages</a></div>";

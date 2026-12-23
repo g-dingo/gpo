@@ -1,6 +1,7 @@
 #include "io.hpp"
 #include "codec.hpp"
 #include <gpo/log.hpp>
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <csignal>
@@ -154,6 +155,50 @@ static Task<Data> lookup(Backend& backend, const Plan& p) {
     co_return normalize(p, r.body);
 }
 
+// Fetch only the matching versions for this page. The first hit of a package
+// group alone cannot tell us which other overlays satisfy the same filters.
+static Task<void> providers(Backend& backend, const Plan& p, Data& data) {
+    string atoms;
+    for (const auto& item : data.items) {
+        if (item.ebuilds.value_or(1) < 2 || !valid_atom(item.atom))
+            continue;
+        if (!atoms.empty())
+            atoms += ',';
+        atoms += "`" + item.atom + "`";
+    }
+    if (atoms.empty())
+        co_return;
+    auto params = p.provider_params;
+    auto& filters = params["filter_by"];
+    if (!filters.empty())
+        filters += " && ";
+    filters += "atom:=[" + atoms + "]";
+    params["include_fields"] = "atom,repo,updated";
+    params["per_page"] = "250";
+    std::map<string, std::map<string, int64_t>> latest;
+    for (int page = 1;; ++page) {
+        params["page"] = std::to_string(page);
+        Plan batch;
+        batch.target = url("/collections/" + backend.config.collection + "/documents/search",
+                           Query(params.begin(), params.end()));
+        auto matches = co_await lookup(backend, batch);
+        for (auto& match : matches.items) {
+            auto& date = latest[match.atom][match.repo];
+            date = std::max(date, match.updated);
+        }
+        if (matches.items.empty() || page * 250 >= matches.found)
+            break;
+    }
+    for (const auto& [atom, dates] : latest) {
+        auto& names = data.providers[atom];
+        for (const auto& [repo, _] : dates)
+            names.push_back(repo);
+        std::ranges::sort(names, [&](const string& a, const string& b) {
+            return dates.at(a) == dates.at(b) ? a < b : dates.at(a) > dates.at(b);
+        });
+    }
+}
+
 static Task<Facets> alternatives(Backend& backend, const string& target) {
     if (target.empty())
         co_return Facets{};
@@ -240,6 +285,8 @@ Task<Reply> Backend::handle(string target, bool live) {
         for (auto* options : {&categories, &repos})
             for (auto& [key, values] : *options)
                 data.facets[key] = std::move(values);
+        if (p.grouped)
+            co_await providers(*this, p, data);
         p.indexed_at = stamp;
         if (!p.category_path.empty() && !p.has_query && !data.found)
             throw ClientError(404, "Category not found.");
