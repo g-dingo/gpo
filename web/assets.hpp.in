@@ -1,5 +1,7 @@
 #pragma once
 namespace gpo {
+inline constexpr char revision[] = "@GPO_REVISION@";
+inline constexpr char revision_date[] = "@GPO_REVISION_DATE@";
 inline constexpr char search_js[] = R"gpo(@GPO_SEARCH@)gpo";
 inline constexpr char style[] = R"gpo(@GPO_STYLE@)gpo";
 inline constexpr char blocks[] = R"gpo(@GPO_BLOCKS@)gpo";

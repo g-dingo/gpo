@@ -79,7 +79,7 @@ Work strictly within this checkout. Do not explore other local directories. If n
 ## Original backlog
 
 1. [x] Making logging of syncing better ( now is only `synced overlay_name` , add `syncing overlay_name via git via schema://link` ,  `syncing overlay_name via git via schema://link failed` , `syncing overlay_name via git just to check: via schema://link` )
-2. Add a date of last version (or commit date) of the deployed project at the bottom bar of website.
+2. [x] Add a date of last version (or commit date) of the deployed project at the bottom bar of website.
 3. If many overlays propose a package, provide a list of them instead of last overlay with link to it in "Packages" tab
 <!-- 4. Checking whether `/sitemap.xml` is correct. SEO stuff. Needs running our own crawler, better a specialized software (I know a guy btw) -->
 <!-- 5. Fix CI ? Probably fixed now -->
@@ -93,8 +93,8 @@ Work strictly within this checkout. Do not explore other local directories. If n
 descriptions can be in multiple languages, english must be visible always, others should be somehow added on clicking on USE flag or Category entries in the "USE flags" or "Categories" tabs. I do not remember having multiple languages in `metadata.xml` for USE flags though.
 12. Maybe doing somehow syncing and parsing in github CI ? that will probably make life easier (now refreshing, i.e. syncing + parsing + putting into typesense new data takes around 80 minutes on the 1-core VPS), but does github's ci supports 20+ GiB images to cache and reuse? Also, does it have enough RAM for multithreaded parsing?
 <!-- 13. (totally out of scope, but interesting and data-sciency btw (matching similar names) ) scraping public security CVE trackers, finding and linking to existing packages, something like GLSA but automated. Also, if done, in "Packages" for each package it should show what versions are affected by what. -->
-14. Rename "Repository news" to "Overlays' news".
-15. Move link `gentoo.org` to the bottom bar.
+14. [x] Rename "Repository news" to "Overlays' news".
+15. [x] Move link `gentoo.org` to the bottom bar.
 <!-- 16. pkgcraft : check whether unreleased version from current master works and whether it fixed something -->
 17. In "Packages" clicking "more overlays" or anything that is "more ..." is kinda unpleasant. At least in JS-enabled browsers, when clicking such button, it should merge with top options that were before, so one would scroll over all options, not over not-the-ones-on-top. It is a problem not only in "Packages" btw
 18. Maybe more icons diversity in "Packages" ? They are great!

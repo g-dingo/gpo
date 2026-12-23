@@ -15,7 +15,9 @@ COPY src src
 COPY logging logging
 COPY web web
 COPY tests/unit.cpp tests/unit.cpp
-RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+ARG GPO_REVISION
+ARG GPO_REVISION_DATE
+RUN cmake -S . -B build -DGPO_REVISION="$GPO_REVISION" -DGPO_REVISION_DATE="$GPO_REVISION_DATE" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE=build/conan_toolchain.cmake \
     && cmake --build build -j 2 && ctest --test-dir build --output-on-failure
 

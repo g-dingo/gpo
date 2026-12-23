@@ -37,7 +37,7 @@ jobs:
           python3 tests/compose.py
 
       - name: Build C++ and Rust, run CTest and Cargo tests
-        run: docker compose build
+        run: sh scripts/build.sh
 
       - name: Check Git rewrites, mirrors, sync URLs, feeds and redirects on loopback
         run: docker compose run --rm --no-deps -T -e GPO_FIXTURES=/fixtures sync python3 - < tests/transports.py

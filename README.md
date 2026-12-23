@@ -4,6 +4,8 @@ A Gentoo package and overlay browser inspired by [GPO](https://gpo.zugaina.org/)
 
 ## Run with Docker Compose
 
+For a release build, use `sh scripts/build.sh` followed by `docker compose up -d --no-build`. This embeds the current Git commit date and revision in the footer. Native CMake builds read the revision at configure time. A standalone Docker build without those arguments shows the build date and project link.
+
 Use Docker with Linux containers and the Compose plugin. From this directory, run
 
 ```sh
@@ -30,7 +32,7 @@ The footer links to [About](http://127.0.0.1:8080/about) and shows two UTC times
 
 On [search results](http://127.0.0.1:8080/?q=cmake), the overlay name filters the index. The adjacent **Repository** link opens the repository in a new tab. All arrow links, including the Layman registry shortcut, request a new tab. On a [package page](http://127.0.0.1:8080/llvm-core/clang), select a version row to reveal its metadata, dependencies, source and download links. The overlay name in the version atom opens the external repository. Expand the row for **All packages in** that overlay.
 
-[Repository news](http://127.0.0.1:8080/news) combines `metadata/news` from the selected checkouts, sorted by posting date. Each item appears once per overlay. The reader prefers English and falls back to another readable translation. Select an overlay name to filter the feed, or open [gentoo-zh news](http://127.0.0.1:8080/news?repo=gentoo-zh) after adding `gentoo-zh` to `GPO_REPOS`. [GLSAs](http://127.0.0.1:8080/glsa) come from Gentoo. Each package lists affected versions in red and unaffected versions in green when the advisory provides them. The labels include architecture, slot and revision restrictions where applicable. You can also search by version.
+[Overlays' news](http://127.0.0.1:8080/news) combines `metadata/news` from the selected checkouts, sorted by posting date. Each item appears once per overlay. The reader prefers English and falls back to another readable translation. Select an overlay name to filter the feed, or open [gentoo-zh news](http://127.0.0.1:8080/news?repo=gentoo-zh) after adding `gentoo-zh` to `GPO_REPOS`. [GLSAs](http://127.0.0.1:8080/glsa) come from Gentoo. Each package lists affected versions in red and unaffected versions in green when the advisory provides them. The labels include architecture, slot and revision restrictions where applicable. You can also search by version.
 
 ### Combining and excluding filters
 
@@ -50,7 +52,7 @@ Every required keyword must appear on the **same ebuild**. For example, [stable 
 
 To [find Pi-hole packages without the account entries](http://127.0.0.1:8080/?q=pihole&exclude_category=acct-user&exclude_category=acct-group), search for `pihole` and press **−** beside both `acct-user` and `acct-group`. If a value is missing from the list, open **Filter by name** and enter exact names separated by commas. The **Dependency** section takes `category/name` values.
 
-Exclusions apply to each ebuild before grouping. A package stays in the results if another ebuild matches all remaining criteria. Repository news and Issues keep their own exclusion controls. Categories, USE flags and Overlays link directly to the corresponding package search.
+Exclusions apply to each ebuild before grouping. A package stays in the results if another ebuild matches all remaining criteria. Overlays' news and Issues keep their own exclusion controls. Categories, USE flags and Overlays link directly to the corresponding package search.
 
 ## Overlays and settings
 

@@ -180,13 +180,17 @@ constexpr auto layman_url =
 
 string layout(const string& active, const string& title, const string& content, int64_t indexed_at,
               const string& metadata = R"(<meta name="robots" content="noindex, follow">)") {
+    const string project = "https://github.com/g-dingo/gpo";
+    const auto release = revision[0] ? outside(project + "/commit/" + revision,
+                                              string(revision_date) + " · " + string(revision).substr(0, 8))
+                                     : outside(project, string("Built ") + revision_date);
     string nav;
     for (const auto& [link, label] : std::vector<std::pair<string, string>>{{"/", "Packages"},
                                                                             {"/browse", "Categories"},
                                                                             {"/overlays", "Overlays"},
                                                                             {"/use", "USE flags"},
                                                                             {"/issues", "Issues"},
-                                                                            {"/news", "Repository news"},
+                                                                            {"/news", "Overlays' news"},
                                                                             {"/glsa", "GLSA"}}) {
         nav += "<a href=\"" + link + "\"" + (active == link ? " aria-current=\"page\"" : "") + ">" + label +
                "</a>";
@@ -195,10 +199,11 @@ string layout(const string& active, const string& title, const string& content, 
            escape(title) + R"( · Portage Index</title>)" + metadata +
            R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
-           outside("https://www.gentoo.org/", "Gentoo") + R"(</div></header><main id="main">)" + content +
+           R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
            (active == "/about" ? " aria-current=\"page\"" : "") +
-           R"(>About</a></div><span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
+           R"(>About</a>)" + outside("https://www.gentoo.org/", "Gentoo") +
+           "</div>" + release + R"(<span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
            "</span></span><span>Web started " + index_time(web_started_at) +
            "</span></div></footer></body></html>";
 }
@@ -683,7 +688,7 @@ string glsa_packages(const Advisory& row) {
 
 Reply feed(const Plan& p, const Registry& registry) {
     const bool news = p.path == "/news";
-    const string title = news ? "Repository news" : "Security advisories";
+    const string title = news ? "Overlays' news" : "Security advisories";
     const string q = lower(param(p.args, "q"));
     string entries;
     int total = 0, offset = (p.page - 1) * p.limit;

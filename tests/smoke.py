@@ -58,7 +58,10 @@ class IndexTests(unittest.TestCase):
         for path in ["/", "/newest", "/about", "/issues", "/overlays", "/app-editors/quill"]:
             page = fetch(path)[0]
             footer = page.split("<footer>")[1].split("</footer>")[0]
-            self.assertEqual(re.findall(r'href="([^"]+)"', footer), ["/about"])
+            self.assertIn('href="/about"', footer)
+            self.assertIn('href="https://www.gentoo.org/"', footer)
+            self.assertIn('href="https://github.com/g-dingo/gpo', footer)
+            self.assertNotIn('href="https://www.gentoo.org/"', page.split("</header>")[0])
             self.assertIn("Unofficial Gentoo Portage indexer", footer)
             self.assertIn("Last indexed", footer)
             self.assertIn("Web started", footer)

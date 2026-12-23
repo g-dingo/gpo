@@ -1,7 +1,11 @@
 name: portage-index
 
 x-app: &app
-  build: .
+  build:
+    context: .
+    args:
+      GPO_REVISION: ${GPO_REVISION:-}
+      GPO_REVISION_DATE: ${GPO_REVISION_DATE:-}
   init: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
