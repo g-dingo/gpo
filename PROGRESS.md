@@ -56,3 +56,18 @@ Tested 12 synthetic packages with two versions each, six distinct HTTP homepages
 - Both 404 and 429 appeared as DeadUrl. Preserve previous results on throttling and defer retries. The observed JSON message included the status but no retry header. Verify how to access response headers before promising exact Retry-After handling.
 - Batch changed package atoms in a single invocation to share URL checks and startup cost. Start conservatively with one network worker and two tasks total. Measure actual host traffic before increasing parallelism. Other network checks and production throughput remain untested.
 - An initial fixture lacking Manifests produced partial output followed by a scan error. Validate completion before replacing a prior report.
+
+### 2026-12-23 — Incremental homepage scan comparison
+
+Repeated the localhost experiment with 404, 429 and 503 responses. Compared sorted JsonStream records for six packages sharing three URLs. All three approaches produced identical findings for those packages.
+
+| Selection | Elapsed | Requests | Findings across the selection |
+|---|---:|---:|---:|
+| Full repository (12 packages) | 489 ms | 6 | 12 |
+| Six package atoms together | 380 ms | 3 | 6 |
+| Six individual invocations combined | 1,989 ms | 6 | 6 |
+
+- A comment-only ebuild edit prompted another request when the package was targeted. Replacing its homepage with a healthy URL cleared the finding for that package. Another package sharing the original URL retained its finding in the next full scan.
+- With two versions in the same slot, the full and package-level HomepageUrlCheck runs checked only version 2. Targeting both exact atoms together checked both distinct URLs and reported the failing version 1. Three exact atoms sharing one failing URL produced one request and three version-specific findings.
+- HTTP 503 and a read timeout both produced DeadUrl with exit status zero, like HTTP 429. Inspect individual results for temporary failures. Retain prior results only for the same URL and association, and remove obsolete links after successful updates.
+- Recommendation for parity with default full scans: batch package atoms and refresh the whole affected package's homepage findings. If complete version coverage is desired, batch exact version atoms and use that scope consistently for initial and incremental scans. This test covers HomepageUrlCheck only. Single-run local timings do not predict production throughput.
