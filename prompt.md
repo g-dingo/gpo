@@ -44,34 +44,34 @@ Earlier testing exercised native builds, local repositories, HTTP, browser and w
 
 ## Clarifications and scope
 
-These decisions take precedence over the original numbered notes below. Leave commented items alone. Maintain this file and mark completed items in the corresponding commits. No implementation has started.
+These decisions take precedence over the original numbered notes below. Leave commented items alone. Maintain this file and mark completed items in the corresponding commits. Track research and implementation in PROGRESS.md.
 
 ### Interface
 
-- #2, #15 Show the deployed commit date and short hash linked to GitHub alongside the existing timestamps. Move the Gentoo link to the footer.
-- #3 List only overlays with ebuilds matching the current filters.
+- #2, #15 Show the deployed commit date and short hash linked to https://github.com/g-dingo/gpo alongside the existing timestamps. Move the Gentoo link to the footer.
+- #3 List only overlays with ebuilds matching the current filters. Prefer two overlay names and a +N count without an expandable list. Ranking undecided.
 - #17 Across pages, expand More into one scrollable list with the most populated options first.
-- #18 Choose category-specific icons such as the Python logo for dev-python and a gamepad for games-*.
+- #18 Use local SVGs with emoji fallbacks for category-specific icons such as the Python logo for dev-python and a gamepad for games-*.
 - #22 Count all ebuilds across all overlays when deciding whether to expand one or two automatically.
-- #23 Validate exact filter values, suggest corrections where possible and return HTTP 400 for invalid URL filters. Preserve legitimate empty intersections.
-- #14, #24 Use “Overlays' news”, add an overlay sidebar and individual pages with translations, dates, authors and applicability conditions. Investigate missing Gentoo news and its archive.
+- #23 Validate exact filter values, offer a JS autocomplete dropdown while typing, require exact filter values on submission, allow free text in general search and return HTTP 400 for invalid URL filters. Preserve legitimate empty intersections.
+- #14, #24 Use “Overlays' news”, add an overlay sidebar and individual pages under /news/<overlay>/<item-id> with translations, dates, authors and applicability conditions. Investigate missing Gentoo news and its archive.
 - #34 Replace external overlay shortcuts in Packages, Issues and news with internal Links to the expanded overlay entry. Keep overlay filters.
 - #42 Copy original source including whitespace and comments in JS-enabled browsers and briefly confirm success.
 
 ### Data and tools
 
-- #1 Use Quill with environment-configurable levels. Include attempts, probes, retries, elapsed times and failures by default.
+- #1 Use Quill with GPO_LOG_LEVEL (default info) supporting all user-selectable levels including trace_l3. Include attempts, probes, retries, elapsed times and failures by default.
 - #6 Allow both maintenance tags simultaneously. Use modification time when commit history is unavailable. If optional hosting API tokens are supported, document setup and link to token creation instructions.
-- #7 Include Gentoo and every indexed overlay. Use pkgcheck scan --net --repo ./ without commit filtering. Publish all severities and distinguish pkgcheck, pkgcraft and internal diagnostics in entries and source filters. Schedule undecided.
-- #11, #11b Show the supplying overlay's metadata on each ebuild. Prefer official Gentoo global USE descriptions, otherwise use the most popular descriptions for flags and categories. Default to English and label fallback languages.
-- #35 Display original JSON for custom entries and XML for Layman. Custom entries must include an owners array, possibly empty, e.g. `"owners":[{"name":"...","email":"..."}]`.
-- #38–40 Keep clang-tidy advisory, require clean Clippy, harden production builds and limit sanitizers to development, tests and CI.
+- #7 Include Gentoo and every indexed overlay. Use pkgcheck scan --net --repo ./ without commit filtering. Publish all severities and distinguish pkgcheck, pkgcraft and internal diagnostics in entries and source filters. Keep findings from different tools separate even if similar. Schedule undecided.
+- #11, #11b Show the supplying overlay's metadata on each ebuild with mailto links. Count each package metadata.xml once per overlay regardless of version count. Prefer official Gentoo global USE descriptions, otherwise use the most popular descriptions for flags and categories. Default to English and label fallback languages.
+- #35 Display original JSON for custom entries and XML for Layman. Only name and url are required. Ignore absent optional fields. No legacy compatibility requirement. Support optional owners, e.g. `"owners":[{"name":"...","email":"..."}]`.
+- #38–40 Keep clang-tidy advisory, require clean Clippy including pedantic, harden production builds and limit sanitizers to development, tests and CI. Prefer hardened GCC 16. Evaluate a Gentoo hardened builder with official binary packages and verify runtime compatibility. Keep #37 deferred.
 
 ### Research only
 
-- #12, #19 Investigate GitHub-hosted sync and parsing with transfer to the VPS. The repository is private for now and will become public. Exclude university infrastructure. VPS costs about €12/month with 1 vCPU, 4 GB RAM and 40 GB storage, about 23 GB used. Of 479 overlays, 23 are listed only. The 19 ms mean covers 600 complete web requests including crawlers. Measure Typesense separately.
+- #12, #19 Investigate GitHub-hosted sync and parsing with transfer to the VPS. The repository is public. Exclude university infrastructure. VPS costs about €12/month with 1 vCPU, 4 GB RAM and 40 GB storage, about 23 GB used. Of 479 overlays, 23 are listed only. The 19 ms mean covers 600 complete web requests including crawlers. Measure Typesense separately.
 - #28 Keep both navbar links for now.
-- #32, #33, #41 Deployment stays manual with host nginx in front of Compose. Explore automatic deployment only with prior testing across all overlays. Assess staging costs, downtime, maintenance responses, proxy placement and caching before proposing changes.
+- #32, #33, #41 Deployment stays manual with host nginx in front of Compose. Consider approval-gated deployment only if GitHub Actions handles initial sync, parsing and issue checks across all overlays before deployment. Assess staging costs, downtime, maintenance responses, proxy placement and caching before proposing changes.
 
 ## Original backlog
 
