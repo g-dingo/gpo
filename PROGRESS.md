@@ -4,7 +4,7 @@
 
 No application changes or full scans. See prompt.md for the backlog and decisions.
 
-- Inspected installed pkgcheck 0.10.49 network checks. They contact third-party URLs from ebuilds and metadata. Skip these extra probes and run offline checks every refresh. Existing sync checks cover repository sources and feeds.
+- Inspected installed pkgcheck 0.10.49 network checks. They contact third-party URLs from ebuilds and metadata. Keep network probes alongside ordinary checks on every refresh, with a separate schedule for network work. Existing sync checks cover repository sources and feeds.
 - [GitHub runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) list 14 GB SSD for standard public Ubuntu runners. [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) lists 10 GB included cache per repository and $0.07 per extra GB-month. Measure compressed cache and peak working space separately. No spending approved.
 - Local Quill headers include three trace levels, notice and none. Backtrace is internal.
 - Current C++ builder and runtime use Debian trixie. Before switching, verify GCC 16 binary package availability for the selected Gentoo profile, Conan dependencies, standard library and glibc runtime compatibility, and effective hardening flags. No builder tested yet.
@@ -29,3 +29,12 @@ Verified [Gyou master](https://github.com/Arniiiii/gyou/tree/61c44262f42d06113b1
 Built the Conan Center recipe at 7fc80e7d9 for libbacktrace/cci.20210118 in an isolated Linux cache with the checksum-verified source supplied via a local file URL. The package contained lib/libbacktrace.a. Its CMake test linked that exact archive and ran successfully. No custom recipe justified yet.
 
 GPO disables Stacktrace. The cached Boost recipe connects stacktrace_backtrace to libbacktrace::libbacktrace when enabled. Gyou links stacktrace_from_exception and raw backtrace. Test both Boost components together on the target architecture with symbols before relying on throw-site traces. Full Boost integration remains untested.
+
+### Incremental network checks (proposal, untested)
+
+- Compare Git and Mercurial revisions with the last successful network scan. src/sync/history.cpp already reads revisions for date tracking. Keep the network checkpoint separate so failed probes remain eligible for retry. For CVS and rsync compare relevant file content.
+- Prioritize changed packages on refresh. A whole-overlay scan on every Gentoo commit could repeat most requests. Account for metadata, eclass and master changes, deleted packages, rewritten history and scanner configuration changes.
+- Stage the initial scan and periodically revisit unchanged URLs in small batches. Keep previous results with timestamps during transient failures. Honor Retry-After, back off on 429 responses and avoid reporting rate limits as dead links.
+- Verify pkgcheck's targeting, caching and concurrency controls before selecting an implementation. Measure per-host request counts and refresh time. No network scans performed.
+
+The parser already exposes per-ebuild updated separately from package-wide last_updated. Use the former for overlay ordering. No tracked .clang-tidy file was found.

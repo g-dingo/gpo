@@ -49,7 +49,7 @@ These decisions take precedence over the original numbered notes below. Leave co
 ### Interface
 
 - #2, #15 Show the deployed commit date and short hash linked to https://github.com/g-dingo/gpo alongside the existing timestamps. Move the Gentoo link to the footer.
-- #3 List only overlays with ebuilds matching the current filters. Prefer two overlay names and a +N count without an expandable list. Order by newest matching ebuild (version versus date to clarify). Show remaining names on hover over +N, with keyboard access.
+- #3 List only overlays with ebuilds matching the current filters. Prefer two overlay names and a +N count without an expandable list. Sort overlays by the latest modification time (updated) among their matching ebuilds, including live versions equally. Show remaining names on hover over +N with keyboard access and an HTML title fallback.
 - #17 Across pages, expand More into one scrollable list with the most populated options first.
 - #18 Use local SVGs with emoji fallbacks for category-specific icons such as the Python logo for dev-python and a gamepad for games-*.
 - #22 Count all ebuilds across all overlays when deciding whether to expand one or two automatically.
@@ -62,13 +62,15 @@ These decisions take precedence over the original numbered notes below. Leave co
 
 - #1 Use Quill across C++ executables with per-service overrides and GPO_LOG_LEVEL (default info) supporting all user-selectable levels including trace_l3. Include attempts, probes, retries, elapsed times and failures by default.
 - #6 Allow both maintenance tags simultaneously with no exemptions. Use modification time when commit history is unavailable. If optional hosting API tokens are supported, document setup and link to token creation instructions.
-- #7 Include Gentoo and every indexed overlay. Run pkgcheck scan --repo ./ every refresh without network or commit checks. Publish all severities and distinguish pkgcheck, pkgcraft and internal diagnostics in entries and source filters. Keep findings from different tools separate even if similar.
+- #7 Include Gentoo and every indexed overlay. Run ordinary pkgcheck checks every refresh without commit checks. Keep network checks, investigating incremental rescans and rate limits as described in PROGRESS.md. Publish all severities and distinguish pkgcheck, pkgcraft and internal diagnostics in entries and source filters. Keep findings from different tools separate even if similar.
 - #11, #11b Show the supplying overlay's metadata on each ebuild with mailto links. Count each package metadata.xml once per overlay regardless of version count. Prefer official Gentoo global USE descriptions, otherwise use the most popular descriptions for flags and categories. Default to English and label fallback languages.
 - #35 Display original JSON for custom entries and XML for Layman. Only name and url are required. Ignore absent optional fields. No legacy compatibility requirement. Support optional owners with name, email or both, e.g. `"owners":[{"name":"...","email":"..."}]`.
-- #38–40 Keep clang-tidy advisory, require clean Clippy including pedantic, harden production builds and limit sanitizers to development, tests and CI. Prefer hardened GCC 16. Target Gentoo for all project Docker build stages and minimal Gentoo runtime images. Verify official binary packages and runtime compatibility. Keep #37 deferred.
-- C++ diagnostics. Consider Gyou warnings, Boost.Stacktrace with libbacktrace and throw-site traces in operator logs. Consider OmegaException for new exceptions requiring context and Gyou formatting helpers for Quill. Only add a local recipe if a packaging defect is reproduced.
+- #38–40 Keep clang-tidy advisory, require clean Clippy including pedantic, harden production builds and limit sanitizers to development, tests and CI. Prefer hardened GCC 16. Use Gentoo images for all project stages. Trim Gentoo runtime images in place and preserve runtime compatibility. Verify official binary packages and runtime compatibility. Keep #37 deferred.
+- C++ diagnostics. Enable broad relevant warnings inspired by Gyou. Keep alignment and pragma diagnostics advisory. Disregard do-while style warnings and inapplicable coroutine ownership warnings for Corral. Prefer std::expected for routine failures. Avoid coroutine propagation macros known to trigger GCC internal compiler errors. Log a backtrace for every C++ exception, preferably from the throw site via Boost.Stacktrace and libbacktrace. Consider OmegaException for new exceptions requiring context and Gyou formatting helpers for Quill. Only add a local recipe if a packaging defect is reproduced.
 
 ### Research only
+
+Work strictly within this checkout. Do not explore other local directories. If needed, use a Git-ignored ./tmp for research datasets. Minimize downloads on the slow connection.
 
 - #12, #19 Investigate GitHub-hosted sync and parsing with transfer to the VPS. The repository is public. Target about 7 GB of compressed Git history within the 10 GB cache. Consider paid storage only if offloading permits a cheaper serving VPS. Exclude university infrastructure. VPS costs about €12/month with 1 vCPU, 4 GB RAM and 40 GB storage, about 23 GB used. Of 479 overlays, 23 are listed only. The 19 ms mean covers 600 complete web requests including crawlers. Measure Typesense separately.
 - #28 Keep both navbar links for now.
