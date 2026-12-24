@@ -185,3 +185,7 @@ Three network QA tests passed. Ordinary checks covered 1, 2 and 9999 without req
 ### Overlay definitions, selection and package labels
 
 The catalog uses Overlay for the domain type and keeps repo keys in public URLs and snapshots. Custom overlays support per-source transports, owner nicknames and email lists. Explicit HTTP(S) homepage schemes are required. GPO_REPOS selects entries from both registries. Combined annotations are excluded from clipboard output. Partial metadata links now target the exact overlay and version. Both CTests and 31 fixture HTTP tests passed. A DOM check compared four copied entries with their XML or JSON sources.
+
+### Process handling and owner aliases
+
+Added multiple owner nicknames and verified the edited custom file with --list. GPO_REPOS selection covered an omitted custom overlay, explicit selection and all. Process launch, exit, drain, timeout and wait errors now propagate as results through sync, probes, news and history. Per-operation Quill trace_l2 loggers record pipe reads. Exception messages appear alongside frames. CTest, all 31 HTTP tests, clipboard comparisons, process timeout and cancellation tests, Compose checks and refresh ordering passed. The full external transport matrix was not run.

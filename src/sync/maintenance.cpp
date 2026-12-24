@@ -14,9 +14,12 @@ Task<void> last_change(Client& client, const string& name, Overlay& repo) {
             string output;
             auto command = repo.transport == "git" ? args("git", "log", "-1", "--format=%ct", "HEAD")
                                                    : args("hg", "log", "-r", ".", "-T", "{date|hgdate}");
-            co_await client.run(root, std::move(command), [&](string_view part) { output += part; });
-            if (std::from_chars(output.data(), output.data() + output.size(), repo.last_change).ec ==
-                std::errc{})
+            auto status =
+                co_await client.run(root, std::move(command), [&](string_view part) { output += part; });
+            if (!status)
+                QUILL_LOG_WARNING(app_logger, "{}: commit time unavailable: {}", name, status.error());
+            else if (std::from_chars(output.data(), output.data() + output.size(), repo.last_change).ec ==
+                     std::errc{})
                 co_return;
         } catch (const std::exception& e) {
             gpo::log_exception();
@@ -34,15 +37,15 @@ Task<void> last_change(Client& client, const string& name, Overlay& repo) {
             continue;
         auto t = it->last_write_time(ec);
         if (!ec)
-            repo.last_change = std::max(
-                repo.last_change, int64_t(floor<seconds>(file_clock::to_sys(t)).time_since_epoch().count()));
+            repo.last_change =
+                std::max(repo.last_change, floor<seconds>(file_clock::to_sys(t)).time_since_epoch().count());
     }
     if (ec)
         repo.last_change = 0;
 }
 
 namespace {
-struct Status {
+struct ArchiveStatus {
     bool archived = false;
     int64_t next = 0;
 };
@@ -51,7 +54,7 @@ struct Budget {
     int requests = 0;
 };
 struct Cache {
-    std::map<string, Status> projects;
+    std::map<string, ArchiveStatus> projects;
     std::map<string, Budget> hosts;
 };
 struct Response {

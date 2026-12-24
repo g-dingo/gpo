@@ -235,6 +235,8 @@ Each completed HTTP exchange records the UTC timestamp, peer address, method, pa
 
 For a native run, set `GPO_LOG_FILE` to a writable file path. The default is `logs.txt` in the working directory. Following [Quill's example](https://github.com/odygrd/quill/tree/v13.1.0/examples/recommended_usage), the `gpo_logging` static library owns backend and sink setup. Its public header `gpo/log.hpp` exposes the global logger and the `QUILL_LOG_*` macros. All three C++ services use it. Sync and index log to stderr. Web also writes the rotating file. Set `GPO_LOG_LEVEL` (default `info`) or override it with `GPO_SYNC_LOG_LEVEL`, `GPO_INDEX_LOG_LEVEL` or `GPO_WEB_LOG_LEVEL`. Accepted levels are `trace_l3`, `trace_l2`, `trace_l1`, `debug`, `info`, `notice`, `warning`, `error`, `critical` and `none`. At info level sync distinguishes checkout attempts, fallback probes, retries, failures and elapsed times. The repository list stays on stdout.
 
+Set `GPO_SYNC_LOG_LEVEL=trace_l2` to trace subprocess pipe reads. Loggers such as `sync.git clone` and `sync.hg log` include the process ID, stream, byte count and read status. Pipe contents are omitted. Normal command failures, timeouts and pipe errors use explicit results. Exception diagnostics include the exception message and stacktrace on stderr, even when the error is also collected for Issues.
+
 ## Services and endpoints
 
 | Service | Responsibility |

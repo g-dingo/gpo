@@ -1,4 +1,3 @@
-#include <gpo/trace.hpp>
 #include "sync.hpp"
 
 namespace gpo::syncer {
@@ -10,13 +9,15 @@ bool directory(const fs::path& path) {
     return fs::is_directory(fs::symlink_status(path, ec));
 }
 
-Task<string> git_line(Client& client, const fs::path& dir, Names command) {
+Task<Result<string>> git_line(Client& client, const fs::path& dir, Names command) {
     string result;
-    co_await client.run(dir, std::move(command), [&](string_view data) {
+    auto status = co_await client.run(dir, std::move(command), [&](string_view data) {
         if (result.size() + data.size() > 4096)
             throw runtime_error("Unexpected Git response");
         result += data;
     });
+    if (!status)
+        co_return std::unexpected(status.error());
     if (result.ends_with('\n'))
         result.pop_back();
     co_return result;
@@ -29,51 +30,61 @@ bool full_clone(const fs::path& dir, const string& url) {
            !fs::exists(git / "shallow") && read_file(identity) == url;
 }
 
-Task<void> clone_git(Client& client, const fs::path& dir, const string& url) {
-    co_await client.run(dir, args("git", "clone", "--quiet", "--no-recurse-submodules", "--", url, "."));
+Task<Status> clone_git(Client& client, const fs::path& dir, const string& url) {
+    auto status =
+        co_await client.run(dir, args("git", "clone", "--quiet", "--no-recurse-submodules", "--", url, "."));
+    if (!status)
+        co_return status;
     if (!directory(dir / ".git") || !directory(dir / "profiles") || fs::exists(dir / ".git/shallow"))
-        throw runtime_error("Expected a complete overlay checkout");
+        co_return std::unexpected("Expected a complete overlay checkout");
     publish(dir / ".git/gpo-source", url);
+    co_return Status{};
 }
 
 // Return false only if a fresh clone must negotiate a different object format.
-Task<bool> refresh_git(Client& client, const fs::path& dir, const string& url) {
+Task<Result<bool>> refresh_git(Client& client, const fs::path& dir, const string& url) {
     if (!full_clone(dir, url))
         throw runtime_error("Not a managed full Git clone");
     const auto previous = co_await git_line(client, dir, args("git", "rev-parse", "--verify", "HEAD"));
-    try {
-        // Fetch HEAD explicitly so renaming the remote default branch also works.
-        // Use the registry URL even if someone changed the local remote config.
-        co_await client.run(dir, args("git", "fetch", "--quiet", "--force", "--prune", "--prune-tags",
-                                      "--no-recurse-submodules", "--", url, "+HEAD:refs/gpo/upstream",
-                                      "+refs/heads/*:refs/remotes/origin/*"));
-    } catch (const std::exception& e) {
-        string_view why = e.what();
+    if (!previous)
+        co_return std::unexpected(previous.error());
+    // Fetch HEAD explicitly so renaming the remote default branch also works.
+    auto fetch = co_await client.run(
+        dir, args("git", "fetch", "--quiet", "--force", "--prune", "--prune-tags", "--no-recurse-submodules",
+                  "--", url, "+HEAD:refs/gpo/upstream", "+refs/heads/*:refs/remotes/origin/*"));
+    if (!fetch) {
+        const auto& why = fetch.error();
         if (why.contains("mismatched algorithms") || why.contains("object format mismatch") ||
-            why.contains("incompatible object format")) {
-            gpo::log_exception();
+            why.contains("incompatible object format"))
             co_return false;
-        }
-        throw;
+        co_return std::unexpected(why);
     }
     const auto kind =
         co_await git_line(client, dir, args("git", "cat-file", "-t", "refs/gpo/upstream:profiles"));
-    if (kind != "tree")
-        throw runtime_error("Upstream has no overlay profiles directory");
+    if (!kind)
+        co_return std::unexpected(kind.error());
+    if (*kind != "tree")
+        co_return std::unexpected("Upstream has no overlay profiles directory");
     // Discard any changes in the indexer's own disposable worktree only. Never
     // merge local commits into a remote overlay. Roll back checkout failures.
+    Status status;
     std::exception_ptr failure;
     try {
-        co_await client.run(dir, args("git", "reset", "--quiet", "--hard", "refs/gpo/upstream"));
-        co_await client.run(dir, args("git", "clean", "-ffdxq"));
-        if (!directory(dir / "profiles"))
-            throw runtime_error("Invalid overlay checkout after update");
+        status = co_await client.run(dir, args("git", "reset", "--quiet", "--hard", "refs/gpo/upstream"));
+        if (status)
+            status = co_await client.run(dir, args("git", "clean", "-ffdxq"));
+        if (status && !directory(dir / "profiles"))
+            status = std::unexpected("Invalid overlay checkout after update");
     } catch (...) {
         failure = std::current_exception();
     }
-    if (failure) {
-        co_await client.run(dir, args("git", "reset", "--quiet", "--hard", previous));
-        std::rethrow_exception(failure);
+    if (!status || failure) {
+        auto rollback = co_await client.run(dir, args("git", "reset", "--quiet", "--hard", *previous));
+        if (failure)
+            std::rethrow_exception(failure);
+        if (!rollback)
+            status.error() += "\nRollback failed: " + rollback.error();
+        co_return std::unexpected(status.error());
     }
     co_return true;
 }

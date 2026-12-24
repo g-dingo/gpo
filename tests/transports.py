@@ -1,6 +1,7 @@
 """Exercise the production clients against isolated loopback servers."""
 import contextlib
 import functools
+import fcntl
 import http.server
 import json
 import os
@@ -142,11 +143,13 @@ def process_timeout_test(base):
     tools.mkdir()
     git = tools / "git"
     git.write_text("""#!/usr/bin/env python3
-import os, signal, sys, time
+import fcntl, os, signal, sys, time
 from pathlib import Path
 assert os.getpgrp() == os.getpid()
 mode = sys.argv[-2].rsplit("/", 1)[-1]
 if mode == "status":
+    os.write(1, b"x" * 100000)
+    os.write(2, b"simulated error")
     sys.exit(124)
 if mode in ("pipes", "shutdown"):
     if os.fork():
@@ -157,7 +160,10 @@ if mode in ("pipes", "shutdown"):
 else:
     os.close(1)
     os.close(2)
-Path(os.environ["RECORD"], mode).write_text(str(os.getpid()))
+record = Path(os.environ["RECORD"], mode)
+lock = record.with_suffix(".lock").open("w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+record.write_text(str(os.getpid()))
 time.sleep(20)
 """)
     git.chmod(0o755)
@@ -171,8 +177,12 @@ time.sleep(20)
     start = time.monotonic()
     proc = subprocess.run(["gpo-sync", "--xml", manifest, "--state", base / "timeout-state",
                            "--sync-timeout", "1", "gentoo"], timeout=8, capture_output=True,
-                          env={**ENV, "PATH": f"{tools}:{ENV['PATH']}", "RECORD": str(tools)})
+                          env={**ENV, "PATH": f"{tools}:{ENV['PATH']}", "RECORD": str(tools),
+                               "GPO_SYNC_LOG_LEVEL": "trace_l2"})
     assert proc.returncode == 1 and proc.stderr.count(b"git clone (timed out)") == 2, proc.stderr
+    assert b"stacktrace" not in proc.stderr, proc.stderr
+    assert b"sync.git clone" in proc.stderr and b"stdout:" in proc.stderr and b"stderr:" in proc.stderr
+    assert b"simulated error" in proc.stderr
     assert b"exit status 124" in proc.stderr and time.monotonic() - start < 7
     # Simulate a Compose stop while a helper is still holding both pipes.
     manifest.write_text('<repositories><repo><name>gentoo</name>'
@@ -192,15 +202,16 @@ time.sleep(20)
 
     for mode in ("pipes", "closed", "shutdown"):
         pid = (tools / mode).read_text()
-        for _ in range(25):
-            try:
-                if Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
+        # An exited child releases the lock even before the system reaps it.
+        with (tools / (mode + ".lock")).open() as lock:
+            for _ in range(25):
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
-            except FileNotFoundError:
-                break
-            time.sleep(0.02)
-        else:
-            raise AssertionError(f"Child {pid} survived cancellation")
+                except BlockingIOError:
+                    time.sleep(0.02)
+            else:
+                raise AssertionError(f"Child {pid} survived cancellation")
 
 
 def git_priority_test(base, sources):

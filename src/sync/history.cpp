@@ -57,10 +57,13 @@ bool oid(string_view s) {
     return (s.size() == 40 || s.size() == 64) &&
            std::ranges::all_of(s, [](unsigned char c) { return std::isxdigit(c); });
 }
-Task<string> revision(Client& client, const fs::path& dir, Names words) {
+Task<Result<string>> revision(Client& client, const fs::path& dir, Names words) {
     string response;
-    co_await client.run(dir, std::move(words),
-                        [&](string_view bytes) { response.append(bytes.substr(0, 256 - response.size())); });
+    auto status = co_await client.run(dir, std::move(words), [&](string_view bytes) {
+        response.append(bytes.substr(0, 256 - response.size()));
+    });
+    if (!status)
+        co_return std::unexpected(status.error());
     while (!response.empty() && std::isspace(static_cast<unsigned char>(response.back())))
         response.pop_back();
     if (!oid(response))
@@ -68,19 +71,19 @@ Task<string> revision(Client& client, const fs::path& dir, Names words) {
     co_return response;
 }
 
-Task<void> git_dates(Client& client, const fs::path& dir, const string& ref, History& history) {
-    auto head = co_await revision(client, dir, args("git", "rev-parse", "--verify", ref));
+Task<Status> git_dates(Client& client, const fs::path& dir, const string& ref, History& history) {
+    auto rev = co_await revision(client, dir, args("git", "rev-parse", "--verify", ref));
+    if (!rev)
+        co_return std::unexpected(rev.error());
+    const auto& head = *rev;
     bool complete = history.merge_aware && history.tracks_updates;
     if (history.head == head && complete)
-        co_return;
+        co_return Status{};
     bool incremental = false;
     if (complete && oid(history.head)) {
-        try {
+        auto ancestor =
             co_await client.run(dir, args("git", "merge-base", "--is-ancestor", history.head, head));
-            incremental = true;
-        } catch (const std::exception&) { /* Rewritten history. Walk from the roots. */
-            gpo::log_exception();
-        }
+        incremental = ancestor.has_value();
     }
     if (!incremental) {
         history.added.clear();
@@ -112,24 +115,36 @@ Task<void> git_dates(Client& client, const fs::path& dir, const string& ref, His
         args("git", "-c", "log.showSignature=false", "log", "--root", "--no-renames", "--no-ext-diff",
              "--no-textconv", "--diff-filter=AM", "--diff-merges=combined", "--format=%x00/%ct",
              "--name-status", "-z", incremental ? history.head + ".." + head : head, "--");
-    co_await client.run(dir, std::move(words), [&](string_view data) { fields.consume(data); });
+    auto status = co_await client.run(dir, std::move(words), [&](string_view data) { fields.consume(data); });
+    if (!status)
+        co_return status;
     if (awaiting_path || !fields.pending.empty())
         throw runtime_error("Incomplete Git log");
     history.head = head;
     history.merge_aware = true;
     history.tracks_updates = true;
+    co_return Status{};
 }
 
 // Gentoo's generated sync mirrors include the metadata cache but do not
 // preserve the original commit dates. Only those mirrors need a second tree.
-Task<void> development_tree(Client& client, const fs::path& dir, const string& url) {
-    if (full_clone(dir, url) && co_await refresh_git(client, dir, url))
-        co_return;
+Task<Status> development_tree(Client& client, const fs::path& dir, const string& url) {
+    if (full_clone(dir, url)) {
+        auto refreshed = co_await refresh_git(client, dir, url);
+        if (!refreshed)
+            co_return std::unexpected(refreshed.error());
+        if (*refreshed)
+            co_return Status{};
+    }
     const auto temp = fs::path(dir.string() + ".incoming"), old = fs::path(dir.string() + ".previous");
     fs::remove_all(temp);
     fs::create_directory(temp);
     try {
-        co_await clone_git(client, temp, url);
+        auto cloned = co_await clone_git(client, temp, url);
+        if (!cloned) {
+            fs::remove_all(temp);
+            co_return cloned;
+        }
         fs::remove_all(old);
         if (fs::exists(dir))
             fs::rename(dir, old);
@@ -141,16 +156,20 @@ Task<void> development_tree(Client& client, const fs::path& dir, const string& u
             throw;
         }
         fs::remove_all(old);
+        co_return Status{};
     } catch (...) {
         fs::remove_all(temp);
         throw;
     }
 }
 
-Task<void> hg_history(Client& client, const fs::path& dir, History& history) {
-    string head = co_await revision(client, dir, args("hg", "log", "-r", ".", "-T", "{node}"));
+Task<Status> hg_history(Client& client, const fs::path& dir, History& history) {
+    auto revision_result = co_await revision(client, dir, args("hg", "log", "-r", ".", "-T", "{node}"));
+    if (!revision_result)
+        co_return std::unexpected(revision_result.error());
+    const auto& head = *revision_result;
     if (head == history.head && history.tracks_updates)
-        co_return;
+        co_return Status{};
     history.added.clear();
     history.updated.clear();
     Records lines{'\n',
@@ -162,20 +181,23 @@ Task<void> hg_history(Client& client, const fs::path& dir, History& history) {
                           history.record(file, static_cast<int64_t>(rev.date[0]), false);
                   },
                   {}};
-    co_await client.run(dir,
-                        args("hg", "log", "-r", "ancestors(.)", "-T",
-                             "{dict(date=date, added=file_adds, modified=file_mods)|json}\\n"),
-                        [&](string_view data) { lines.consume(data); });
+    auto status = co_await client.run(dir,
+                                      args("hg", "log", "-r", "ancestors(.)", "-T",
+                                           "{dict(date=date, added=file_adds, modified=file_mods)|json}\\n"),
+                                      [&](string_view data) { lines.consume(data); });
+    if (!status)
+        co_return status;
     if (!lines.pending.empty())
         throw runtime_error("Incomplete Mercurial log");
     history.head = head;
     history.tracks_updates = true;
+    co_return Status{};
 }
 } // namespace
 
-Task<void> update_history(Client& client, const string& name, Overlay& entry) {
+Task<Status> update_history(Client& client, const string& name, Overlay& entry) {
     if (entry.transport == "rsync" || entry.transport == "cvs")
-        co_return;
+        co_return Status{};
     auto base = client.cfg.state / "history", file = base / (name + ".json");
     auto generated = [](const string& url) {
         return url.contains("/gentoo-mirror/") || url.contains("/repo/sync/");
@@ -211,24 +233,31 @@ Task<void> update_history(Client& client, const string& name, Overlay& entry) {
             }
             const auto previous = history.head;
             bool upgrade = !history.tracks_updates || (entry.transport == "git" && !history.merge_aware);
+            Status status;
             if (entry.transport == "mercurial")
-                co_await hg_history(client, dir, history);
+                status = co_await hg_history(client, dir, history);
             else {
                 if (mirror) {
-                    co_await development_tree(client, dir, url);
+                    status = co_await development_tree(client, dir, url);
                     // A complete development checkout also verifies this URL.
-                    source->check = Check{true, {}};
+                    if (status)
+                        source->check = Check{true, {}};
                 }
-                co_await git_dates(client, dir, "HEAD", history);
+                if (status)
+                    status = co_await git_dates(client, dir, "HEAD", history);
+            }
+            if (!status) {
+                errors += url + "\n" + status.error() + "\n";
+                continue;
             }
             if (upgrade || history.head != previous)
                 publish(file, write_json(history));
-            co_return;
+            co_return Status{};
         } catch (const std::exception& e) {
             gpo::log_exception();
             errors += url + "\n" + e.what() + "\n";
         }
     }
-    throw runtime_error(errors.empty() ? "No upstream history source." : errors);
+    co_return std::unexpected(errors.empty() ? "No upstream history source." : errors);
 }
 } // namespace gpo::syncer

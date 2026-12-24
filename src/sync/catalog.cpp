@@ -143,7 +143,7 @@ Registry catalog(const string& xml, const fs::path& custom) {
             throw runtime_error("Invalid or duplicate overlay " + name);
         auto& entry = data.repos[name];
         for (auto owner : node.children("owner"))
-            entry.owners.push_back({field(owner, "name"), field(owner, "email")});
+            entry.owners.push_back({field(owner, "name"), field(owner, "email"), {}, {}, {}});
         const auto offset = node.offset_debug();
         if (offset > 0) {
             const auto start = static_cast<size_t>(offset - 1);
@@ -310,10 +310,15 @@ Task<void> check_source(Client& client, const string& name, Source& source) {
     QUILL_LOG_INFO(app_logger, "Probing {} via {} {}", name, source.type, log_url(source));
     try {
         bool output = false;
-        co_await client.run(
+        auto status = co_await client.run(
             client.cfg.state / "work", std::move(words), [&](string_view bytes) { output |= !bytes.empty(); },
             std::min(client.cfg.timeout, client.cfg.check_timeout));
-        source.check = output ? Check{true, {}} : Check{false, "Empty response"};
+        if (!status)
+            source.check =
+                Check{false, status.error().contains("timed out") ? "Check timed out"
+                                                                  : "Anonymous access check failed"};
+        else
+            source.check = output ? Check{true, {}} : Check{false, "Empty response"};
     } catch (const std::exception& e) {
         gpo::log_exception();
         // Never expose a raw remote message, credentials or a local path.
