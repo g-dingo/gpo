@@ -241,3 +241,7 @@ Bundled 71 Noto Color Emoji glyphs and 80 Nerd Font glyphs in separate WOFF2 sub
 ### pkgcheck fixture coverage
 
 Checked result names against pkgcheck 0.10.50 and added account, security, Git and version groups. Added empty Manifests to distfile-free fixtures so the scanner completes. Verified live style and maintainer filters, both native tests, all 35 HTTP tests and all four pinned QA tests.
+
+### Persistent CI build caches
+
+Separated the Gentoo LLVM stage from application inputs. GitHub Actions now exports LLVM and runtime layers to separate BuildKit caches, loads the application under all six Compose tags and reuses the layers in sanitizer and lint checks. Verified workflow YAML, shell syntax, stage dependencies, Compose tags, settings and refresh behavior locally. Cold and warm builds on a GitHub runner remain unverified.

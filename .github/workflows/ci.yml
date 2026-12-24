@@ -37,18 +37,69 @@ jobs:
           docker compose config --quiet
           python3 tests/compose.py
 
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Resolve local Compose tags and revision
+        id: image
+        run: |
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git show -s --format=%cs HEAD)" >> "$GITHUB_OUTPUT"
+          # Every app service uses the same Dockerfile. Leave Typesense upstream.
+          tags=$(docker compose config --images | grep "^${COMPOSE_PROJECT_NAME}-" | paste -sd, -)
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
       - name: Build C++ and Rust, run CTest and Cargo tests
-        run: sh scripts/build.sh
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ steps.image.outputs.tags }}
+          build-args: |
+            GPO_REVISION=${{ steps.image.outputs.revision }}
+            GPO_REVISION_DATE=${{ steps.image.outputs.date }}
+          cache-from: type=gha,scope=gpo-runtime
+          cache-to: type=gha,scope=gpo-runtime,mode=max,timeout=30m,ignore-error=true
 
       - name: Run CTest with AddressSanitizer and UndefinedBehaviorSanitizer
-        run: docker build --target sanitizers --progress plain .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: sanitizers
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=gpo-runtime
+
+      # Export the compiler before linting so a failed check cannot lose the build.
+      - name: Restore or build Gentoo LLVM
+        id: llvm
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: llvm
+          outputs: type=cacheonly
+          cache-from: |
+            type=gha,scope=gpo-llvm
+            type=gha,scope=gpo-runtime
+          cache-to: type=gha,scope=gpo-llvm,mode=max,timeout=30m,ignore-error=true
+
+      - name: Run clang-tidy
+        id: tidy
+        if: steps.llvm.outcome == 'success'
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: tidy-report
+          outputs: type=local,dest=${{ runner.temp }}/tidy
+          cache-from: |
+            type=gha,scope=gpo-llvm
+            type=gha,scope=gpo-runtime
 
       - name: Review clang-tidy warnings
-        continue-on-error: true
+        if: steps.tidy.outcome == 'success'
         run: |
-          set -o pipefail
-          docker build --target tidy --progress plain . 2>&1 | tee "$RUNNER_TEMP/tidy.log"
-          if grep -q 'warning:' "$RUNNER_TEMP/tidy.log"; then
+          if grep -q 'warning:' "$RUNNER_TEMP/tidy/clang-tidy.log"; then
             echo "::warning::clang-tidy reported diagnostics. See the advisory check log."
           fi
 

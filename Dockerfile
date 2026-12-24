@@ -14,13 +14,23 @@ RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     && test "$(g++ -dumpversion)" = 16 \
     && g++ -v 2>&1 | grep -q -- '--enable-default-pie'
 
-FROM hardened AS cpp
+FROM hardened AS cpp-tools
 RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     --mount=type=cache,target=/var/cache/binpkgs,sharing=locked \
     emerge --getbinpkg --jobs=2 --noreplace dev-build/cmake dev-build/ninja dev-libs/openssl \
     && virtualenv /opt/conan && /opt/conan/bin/pip install --no-cache-dir conan==2.35.0
 ENV PATH="/opt/conan/bin:${PATH}"
 WORKDIR /src
+
+# No application source or revision in the LLVM cache key.
+FROM cpp-tools AS llvm
+RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
+    --mount=type=cache,target=/var/cache/binpkgs,sharing=locked \
+    --mount=type=cache,target=/var/cache/distfiles,sharing=locked \
+    emerge --getbinpkg --jobs=2 llvm-core/clang
+
+FROM cpp-tools AS cpp-source
+ENV CONAN_HOME=/root/.conan2
 COPY conan_local_packages/corral conan_local_packages/corral
 RUN conan export conan_local_packages/corral
 COPY conanfile.txt .
@@ -31,6 +41,8 @@ COPY src src
 COPY logging logging
 COPY web web
 COPY tests/unit.cpp tests/unit.cpp
+
+FROM cpp-source AS cpp
 ARG GPO_REVISION
 ARG GPO_REVISION_DATE
 RUN cmake -S . -B build -DGPO_REVISION="$GPO_REVISION" -DGPO_REVISION_DATE="$GPO_REVISION_DATE" -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -38,7 +50,7 @@ RUN cmake -S . -B build -DGPO_REVISION="$GPO_REVISION" -DGPO_REVISION_DATE="$GPO
     && cmake --build build -j 2 && ctest --test-dir build --output-on-failure
 
 # Optional checks use the same Conan graph as the release build.
-FROM cpp AS native-checks
+FROM cpp-source AS native-checks
 RUN cmake -S . -B checks -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g1 -DNDEBUG" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DGPO_SANITIZE=ON -DCMAKE_TOOLCHAIN_FILE=/src/build/conan_toolchain.cmake
@@ -46,11 +58,16 @@ RUN cmake -S . -B checks -G Ninja -DCMAKE_BUILD_TYPE=Release \
 FROM native-checks AS sanitizers
 RUN cmake --build checks -j 2 && UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir checks --output-on-failure
 
-FROM native-checks AS tidy
-RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
-    emerge --getbinpkg --jobs=2 llvm-core/clang
-COPY .clang-tidy .
-RUN find src logging -name '*.cpp' -exec clang-tidy -p checks --quiet {} +
+FROM llvm AS tidy
+COPY .clang-tidy /.clang-tidy
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Keep the absolute paths recorded in checks/compile_commands.json.
+RUN --mount=from=native-checks,source=/src,target=/src \
+    --mount=from=native-checks,source=/root/.conan2,target=/root/.conan2 \
+    find src logging -name '*.cpp' -exec clang-tidy -p checks --quiet {} + 2>&1 | tee /clang-tidy.log
+
+FROM scratch AS tidy-report
+COPY --from=tidy /clang-tidy.log /clang-tidy.log
 
 FROM hardened AS rust
 RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \

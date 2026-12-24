@@ -404,7 +404,18 @@ The application images target Linux amd64 with BuildKit. The Dockerfile pins
 Gentoo hardened OpenRC stage3 and the Portage tree by digest. Update them
 together. Portage prefers the official 23.0 x86-64 hardened binhost and can
 build missing packages from source. Allow extra time and disk space on cold
-builders, particularly for the optional clang-tidy target. The runtime keeps
+builders, particularly for the optional clang-tidy target.
+
+GitHub Actions uses BuildKit layer caches with separate scopes for the
+application (`gpo-runtime`) and Gentoo LLVM (`gpo-llvm`). The first build
+after a cache miss may compile LLVM from source. The workflow saves the
+compiler before running clang-tidy. Source edits and changes to `.clang-tidy`
+reuse that compiler layer. Updating the pinned Portage tree, hardened base
+or compiler toolchain can trigger a rebuild. A cancelled compile cannot be
+resumed from a partial layer. Check the LLVM build log for `CACHED` on the
+`emerge` step. Cache exports are best effort and do not publish images.
+
+The runtime keeps
 Gentoo's system libraries and removes compiler helpers, headers and manuals.
 Typesense uses its upstream image.
 
