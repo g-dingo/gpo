@@ -171,3 +171,7 @@ Moved path decoding, filter parsing, request planning and vocabulary validation 
 ### 2026-12-24 — Exception diagnostics
 
 Conan libbacktrace/cci.20210118 built libbacktrace.a and both headers. Linked Boost 1.88 stacktrace_backtrace and stacktrace_from_exception. The latter requires pulling its interposer from the static archive on Linux. Traces go to stderr with the handler location and an explicit throw-site or catch-site label. The release build passed CTest including an invalid sync option test. The loopback pipeline logged 11 throw-site traces from fixture failures and passed 31 HTTP tests. No replacement Conan recipe was needed.
+
+### 2026-12-24 — #40 hardened container stages
+
+Pinned Gentoo hardened amd64 stage3 and Portage digests. The official hardened Packages index lists GCC 16 with hardened, CET, PIE, SSP and sanitize support. Checked the rustup checksum, Dockerfile shell syntax, Compose config, job argument tests and local binary startup probes. The native GCC 15 fixture suite passed 31 HTTP tests with generation enabled and disabled. Docker builds and container smoke tests remain unverified. A daemon build would write outside the checkout.

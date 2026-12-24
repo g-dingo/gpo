@@ -382,3 +382,17 @@ index update. No commit checks run.
 
 pkgcheck can evaluate ebuild metadata even when the Rust scanner uses cached
 data. Set `GPO_PKGCHECK=0` as well as `GPO_GENERATE=0` for static-only scans.
+
+### Hardened container build
+
+The application images target Linux amd64 with BuildKit. The Dockerfile pins
+Gentoo hardened OpenRC stage3 and the Portage tree by digest. Update them
+together. Portage prefers the official 23.0 x86-64 hardened binhost and can
+build missing packages from source. Allow extra time and disk space on cold
+builders, particularly for the optional clang-tidy target. The runtime keeps
+Gentoo's system libraries and removes compiler helpers, headers and manuals.
+Typesense uses its upstream image.
+
+The release build runs CTest, Clippy and Rust tests. The final image runs
+startup probes as the service user. C++ exception traces go to stderr with
+throw-site frames where supported and a labeled catch-site fallback.

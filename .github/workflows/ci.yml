@@ -22,6 +22,7 @@ jobs:
       COMPOSE_FILE: compose.yaml:compose.test.yaml
       COMPOSE_PROJECT_NAME: portage-index-ci
       GPO_TEST_GENERATE: "1"
+      GPO_PKGCHECK: "1"
     steps:
       - uses: actions/checkout@v4
         with:
