@@ -125,8 +125,7 @@ impl Metadata {
                     let get = |key: &str| {
                         n.children()
                             .find(|c| c.has_tag_name(key))
-                            .map(text)
-                            .unwrap_or_default()
+                            .map_or_default(text)
                     };
                     let name = get("name");
                     let email = get("email");
