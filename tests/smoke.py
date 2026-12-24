@@ -310,6 +310,22 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("wrong-name.ebuild", internal)
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
 
+    def test_issue_overlay_sidebar(self):
+        def sidebar(query):
+            page = fetch("/issues?" + query)[0]
+            return page.split('<aside class="panel filters issue-overlays">', 1)[1].split("</aside>", 1)[0]
+
+        feeds = sidebar("cause=feed")
+        self.assertIn("gentoo · 1", feeds)
+        self.assertIn('href="/issues?cause=feed&amp;repo=gentoo"', feeds)
+        self.assertIn('href="/issues?cause=feed&amp;exclude_repo=gentoo"', feeds)
+        self.assertNotIn("local-kit", feeds)
+        selected = sidebar("repo=gentoo&source=internal")
+        self.assertIn('aria-current="page">gentoo', selected)
+        self.assertIn("local-kit", selected)
+        self.assertIn('href="/issues?source=internal">All overlays', selected)
+        self.assertNotIn("gentoo ·", sidebar("exclude_repo=gentoo"))
+
     def test_issue_filters(self):
         reports = fetch("/issues?repo=local-kit&cause=keyword-conflict&outcome=partial&kind=invalid")[0]
         self.assertIn("Conflicting KEYWORDS for arm64", reports)

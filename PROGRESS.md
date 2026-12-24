@@ -197,3 +197,7 @@ Source probes, feed checks and hosting archive lookups use the checkout selectio
 ### pkgcheck maintainer role compatibility
 
 Reproduced the maintainer-and-proxy KeyError in 0.10.49 with the metadata schema shipped by pkgcore 0.12.51. The same fixture completed under 0.10.50. Updated the Docker pin and checked for the expected ProxyWithoutProxied finding so a schema rejection cannot silently bypass the regression. All three local QA tests passed.
+
+### Issues overlay sidebar
+
+Added overlay selection and exclusion links with counts ordered by frequency. Counts follow the other filters and keep alternative overlays visible when one is selected. Both native tests and all 32 HTTP smoke tests passed.

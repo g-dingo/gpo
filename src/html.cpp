@@ -641,7 +641,7 @@ Reply issues(const Plan& p, const Registry& registry) {
                        {"invalid", "Invalid data"},
                        {"unavailable", "Unavailable"},
                        {"compatibility", "Compatibility"}};
-    std::map<string, int> by_type, by_cause, by_outcome, by_source;
+    std::map<string, int> by_type, by_cause, by_outcome, by_source, by_overlay;
     const auto source = param(p.args, "source");
     int total = 0, offset = (p.page - 1) * p.limit;
     string entries;
@@ -649,7 +649,7 @@ Reply issues(const Plan& p, const Registry& registry) {
         const auto& origin = issue.repo;
         const auto& type = issue.kind;
         const string reason = issue_causes.contains(issue.cause) ? issue.cause : "other";
-        if (!maintenance_matches(p, registry, origin) || !matches(p.args, "repo", origin) ||
+        if (!maintenance_matches(p, registry, origin) || selected(p.args, "exclude_repo", origin) ||
             selected(p.args, "exclude_source", issue.source) || selected(p.args, "exclude_kind", type) ||
             selected(p.args, "exclude_cause", reason))
             continue;
@@ -663,6 +663,10 @@ Reply issues(const Plan& p, const Registry& registry) {
         const string result = action == issue_outcomes.end() ? "other" : action->first;
         const bool type_ok = kind.empty() || type == kind, cause_ok = cause.empty() || reason == cause,
                    outcome_ok = outcome.empty() || result == outcome;
+        if (type_ok && cause_ok && outcome_ok && (source.empty() || source == issue.source))
+            ++by_overlay[origin];
+        if (p.args.contains("repo") && !selected(p.args, "repo", origin))
+            continue;
         if (type_ok && cause_ok && outcome_ok) {
             ++by_source[""];
             ++by_source[issue.source];
@@ -708,6 +712,18 @@ Reply issues(const Plan& p, const Registry& registry) {
                    "</span><a href=\"" + change(p, "cause", reason) + "\">" + issue_causes.at(reason) +
                    "</a><small>" + escape(issue.action) + "</small></div></article>";
     }
+    string sidebar = R"(<div class="wrap columns"><aside class="panel filters issue-overlays"><h2>Overlays</h2>)";
+    if (p.args.contains("repo"))
+        sidebar += "<a href=\"" + change(p, "repo", "") + "\">All overlays</a>";
+    std::vector<std::pair<string, int>> overlays(by_overlay.begin(), by_overlay.end());
+    std::ranges::stable_sort(overlays, std::greater{}, &std::pair<string, int>::second);
+    sidebar += "<div class=\"choices\">";
+    for (const auto& [name, n] : overlays) {
+        sidebar += "<div class=\"news-filter\"><a href=\"" + change(p, "repo", name) + "\"" +
+                   (selected(p.args, "repo", name) ? " aria-current=\"page\"" : "") + ">" +
+                   escape(name) + " · " + count(n) + "</a>" + omit_link(p, "repo", name) + "</div>";
+    }
+    s = sidebar + "</div></aside><section class=\"catalog\">";
     s += "<div class=\"line issue-totals\"><h2>Issues<span class=\"counter\">" + count(total) +
          "</span></h2><span class=\"legend\">" + count(report.indexed) + " indexed · " +
          count(report.partial) + " partial · " + count(report.skipped) + " skipped</span></div>";
@@ -734,7 +750,7 @@ Reply issues(const Plan& p, const Registry& registry) {
          facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";
-    return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section>");
+    return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section></div>");
 }
 
 string glsa_ranges(const std::vector<VersionRange>& rules, bool vulnerable) {

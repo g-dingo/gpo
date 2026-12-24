@@ -380,3 +380,7 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 
 .release-flags .partial{color:#784100;background:#ffe4a8}
 .definition [data-annotation]{user-select:none}
+.issue-overlays{align-self:start;padding:14px;width:100%;min-width:0}
+.issue-overlays h2{margin-bottom:10px}
+.issue-overlays .choices{max-height:60vh}
+.issue-overlays [aria-current]{font-weight:700;text-decoration:underline}
