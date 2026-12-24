@@ -28,7 +28,10 @@ class Handler(BaseHTTPRequestHandler):
 
 class Tests(unittest.TestCase):
     def test_pkgcheck_causes(self):
-        for check, key in {"MaintainerWithoutProxy": "maintainers", "MissingLicense": "license",
+        for check, key in {"VulnerablePackage": "security", "ProxyWithoutProxied": "maintainers",
+                           "InvalidLicenseHeader": "style", "NonsolvableDeps": "deps",
+                           "MissingAccountIdentifier": "accounts", "InvalidCommitTag": "git",
+                           "RedundantVersion": "versions", "MaintainerWithoutProxy": "maintainers", "MissingLicense": "license",
                            "InvalidRequiredUse": "use", "DeprecatedEapi": "eapi", "UnusedInherits": "eclass",
                            "InvalidSrcUri": "fetch", "MissingKeywords": "keywords", "DeadUrl": "url",
                            "MissingUnpackerDep": "deps", "UnknownCheck": "check"}.items():

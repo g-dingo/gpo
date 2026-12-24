@@ -15,6 +15,8 @@ trap 'rm -rf "$tmp"' EXIT
 seed_git() {
     dest="$tmp/$1.git"
     cp -R "$fixtures/$1" "$dest"
+    # pkgcheck reads Manifests even for these packages without distfiles.
+    for ebuild in "$dest"/*/*/*.ebuild; do touch "$(dirname "$ebuild")/Manifest"; done
     format=sha1
     if [ "$1" = local-kit ]; then format=sha256; fi
     git -C "$dest" init -q --object-format="$format"

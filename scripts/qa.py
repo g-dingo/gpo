@@ -10,27 +10,41 @@ import sys
 import tempfile
 
 
+# pkgcheck JsonReporter provides the result class, not its check module.
+# Match specific names first, e.g. InvalidLicenseHeader is a style finding.
+CAUSES = {
+    "security": ("vulnerablepackage",),
+    "accounts": ("accountidentifier",),
+    "git": ("commit", "signoff"),
+    "url": ("url", "homepage", "redirect", "https"),
+    "manifest": ("manifest", "checksum", "chksum", "distfile", "digest"),
+    "maintainers": ("maintainer", "proxy", "cconbugswithoutemail"),
+    "style": ("copyright", "whitespace", "indent", "quote", "header", "newline", "tab",
+              "emptyline", "linelength", "slash", "prefixinpath", "compressedmanpage", "compressedinfo"),
+    "license": ("license",),
+    "keywords": ("keyword", "unstableonly", "stablerequest", "droppedstable"),
+    "use": ("useflag", "iuse", "requireduse", "useexpand", "usedep", "localuse", "globaluse"),
+    "eapi": ("eapi",),
+    "eclass": ("eclass", "inherit"),
+    "profiles": ("profile", "packagebashrc", "packageuse", "archesoutofsync", "nonexistentcategories"),
+    "fetch": ("srcuri", "fetchable", "mirror", "uri", "fetchrestrict", "badprotocol", "tarball", "distdir"),
+    "patches": ("patch", "unusedfile", "emptyfile", "largedata", "binaryfile", "duplicatefiles", "sizeviolation"),
+    "language": ("python", "ruby", "perl", "golang", "rust", "cargo", "crates", "distutils", "pytest", "pypi"),
+    "deps": ("depend", "blocker", "slot", "atom", "unsolvable", "missingrevision", "virtualwithsingleprovider"),
+    "metadata": ("metadata", "description", "remoteid", "longdesc", "upstream", "restrict", "properties"),
+    "shell": ("bash", "command", "variable", "function", "phase", "shell", "ebuildsyntax", "assignment",
+              "sourcingerror", "reservedname", "sandboxcall", "insinto", "dodir", "nonposix", "tarusage"),
+    "repo": ("repo", "category", "symlink", "filename", "emptydir", "pkgdir", "packagedir", "packageupdate",
+             "packageclobbered", "emptyproject", "bannedcharacter", "invalidutf8", "invalidpn", "mismatchedpn"),
+    "versions": ("version", "packagerevision", "liveonlypackage", "visiblevcspkg", "oldpackagename", "missingmove"),
+}
+
+
 def cause(check):
     name = check.lower()
-    for group, words in {
-        "url": ("url", "homepage", "redirect", "https"),
-        "manifest": ("manifest", "checksum", "distfile", "digest"),
-        "maintainers": ("maintainer", "proxymaint"),
-        "license": ("license",),
-        "keywords": ("keyword", "unstableonly", "stablerequest", "droppedstable"),
-        "use": ("useflag", "iuse", "requireduse", "useexpand", "usedep", "localuse", "globaluse"),
-        "eapi": ("eapi",),
-        "eclass": ("eclass", "inherit"),
-        "profiles": ("profile", "packagebashrc", "packageuse"),
-        "fetch": ("srcuri", "fetchable", "mirror", "uri", "fetchrestrict"),
-        "patches": ("patch", "unusedfile", "emptyfile", "largedata", "binaryfile"),
-        "language": ("python", "ruby", "perl", "golang", "rust", "cargo"),
-        "deps": ("depend", "blocker", "slot", "atom", "unsolvable", "missingrevision", "unpackerdep"),
-        "metadata": ("metadata", "description", "remoteid", "longdesc", "upstream"),
-        "style": ("copyright", "whitespace", "indent", "quote", "header", "newline", "tab"),
-        "shell": ("bash", "command", "variable", "function", "phase", "shell", "ebuildsyntax"),
-        "repo": ("repo", "category", "symlink", "filename", "emptydir", "pkgdir"),
-    }.items():
+    if name.endswith(("dep", "deps")) and not name.endswith("usedep"):
+        return "qa-deps"
+    for group, words in CAUSES.items():
         if any(word in name for word in words):
             return "qa-" + group
     return "qa-check"

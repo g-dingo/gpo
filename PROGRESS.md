@@ -237,3 +237,7 @@ Split cause counts by reporting source and added twelve pkgcheck groups. Verifie
 ### Color category icons
 
 Bundled 71 Noto Color Emoji glyphs and 80 Nerd Font glyphs in separate WOFF2 subsets. Checked the full gallery and fixture pages in Firefox. Both native tests and 35 HTTP tests passed. Rebuild with scripts/subset_icons.py using the TTF versions listed in its help and the license files.
+
+### pkgcheck fixture coverage
+
+Checked result names against pkgcheck 0.10.50 and added account, security, Git and version groups. Added empty Manifests to distfile-free fixtures so the scanner completes. Verified live style and maintainer filters, both native tests, all 35 HTTP tests and all four pinned QA tests.

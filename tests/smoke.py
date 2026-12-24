@@ -311,7 +311,11 @@ class IndexTests(unittest.TestCase):
     def test_issue_sources(self):
         if os.environ.get("GPO_PKGCHECK") == "1":
             qa, _ = fetch("/issues?source=pkgcheck")
-            self.assertIn("InvalidCopyright", qa)
+            self.assertIn("pkgcheck causes", qa)
+            self.assertNotIn("Internal causes", qa)
+            self.assertNotIn("pkgcraft causes", qa)
+            self.assertIn("InvalidCopyright", fetch("/issues?source=pkgcheck&cause=qa-style")[0])
+            self.assertIn("MaintainerWithoutProxy", fetch("/issues?source=pkgcheck&cause=qa-maintainers")[0])
             self.assertNotIn("nonexistent package: dev-libs/ink", qa)
             self.assertIn("pkgcheck · error", qa)
             self.assertNotIn("Non-public feed address", qa)
