@@ -209,3 +209,7 @@ Issues and News share the Packages filter panel, mobile toggle and expandable ov
 ### Overlay URLs and Gentoo advisories
 
 Preserve overlay URL text in definitions, copy output and sync logs. Checkout and link validation remain separate. Sync now fetches Gentoo's dedicated GLSA archive, merges IDs and falls back to cached advisories on failure. Verified 3,872 distinct IDs from 3,872 XML files in a shallow upstream checkout. Both native tests and 33 HTTP tests passed, including the offline fallback.
+
+### Package category icons
+
+Replaced package tile SVGs with 30 glyphs from Symbols Nerd Font v3.4.0, subset with FontTools and embedded as a 4,264-byte WOFF2. Verified CSS glyph coverage, both native tests and 34 HTTP tests.

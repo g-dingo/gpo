@@ -112,12 +112,42 @@ details:not([open])>summary .icon:last-child:not(:first-child),.filters details:
 .row{display:flex;gap:16px;align-items:center;padding:20px 21px;position:relative}
 .row:hover{background:#fcfbff}
 .row h3 a:after{content:"";position:absolute;inset:0}
-.tile{display:grid;place-items:center;flex:none;width:44px;height:44px;color:#7555d5;background:#f0edff;border-radius:11px}
-.tile .icon{width:24px;height:24px;stroke-width:1.65}
-.tile.code{color:#346db8;background:#ebf3ff}
-.tile.globe{color:#16807d;background:#e4f7f4}
-.tile.film{color:#bd5d3b;background:#fff0e8}
-.tile.terminal,.tile.user{color:#6065ab;background:#eeeefe}
+@font-face{font-family:"GPO Icons";src:url("/icons.woff2") format("woff2");font-display:block}
+.tile{display:grid;place-items:center;flex:none;width:44px;height:44px;color:#7555d5;background:#f0edff;border-radius:11px;font:22px/1 "GPO Icons"}
+.tile:is(.code,.python,.java,.ruby,.js,.php,.git){color:#346db8;background:#ebf3ff}
+.tile:is(.globe,.network,.language){color:#16807d;background:#e4f7f4}
+.tile:is(.film,.image,.font){color:#bd5d3b;background:#fff0e8}
+.tile:is(.terminal,.user,.disk,.desktop){color:#6065ab;background:#eeeefe}
+.tile.box::before{content:"\f1b2"}
+.tile.editor::before{content:"\f040"}
+.tile.python::before{content:"\ed1b"}
+.tile.gamepad::before{content:"\f11b"}
+.tile.flask::before{content:"\f0c3"}
+.tile.music::before{content:"\f001"}
+.tile.mail::before{content:"\f0e0"}
+.tile.database::before{content:"\f1c0"}
+.tile.chip::before{content:"\f2db"}
+.tile.code::before{content:"\f121"}
+.tile.globe::before{content:"\f0ac"}
+.tile.film::before{content:"\f008"}
+.tile.terminal::before{content:"\f120"}
+.tile.user::before{content:"\f007"}
+.tile.java::before{content:"\edaf"}
+.tile.ruby::before{content:"\f219"}
+.tile.js::before{content:"\f2ee"}
+.tile.php::before{content:"\ed6d"}
+.tile.archive::before{content:"\f187"}
+.tile.lock::before{content:"\f023"}
+.tile.book::before{content:"\f02d"}
+.tile.font::before{content:"\f031"}
+.tile.image::before{content:"\f03e"}
+.tile.network::before{content:"\ef09"}
+.tile.desktop::before{content:"\f108"}
+.tile.text::before{content:"\f15c"}
+.tile.printer::before{content:"\f02f"}
+.tile.language::before{content:"\f1ab"}
+.tile.disk::before{content:"\f0a0"}
+.tile.git::before{content:"\efa0"}
 .primary{min-width:0;flex:1}
 .primary h3{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;letter-spacing:-.02em}
 .primary h3 a{color:var(--ink);font-weight:680;overflow-wrap:anywhere}
@@ -232,8 +262,7 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
   .origin{justify-content:start}
   .row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px 12px}
   .primary h3{font-size:16px}.primary p{white-space:normal;overflow-wrap:anywhere;font-size:13px}
-  .tile{width:34px;height:34px;border-radius:8px;grid-row:span 2}
-  .tile .icon{width:21px}
+  .tile{width:34px;height:34px;font-size:18px;border-radius:8px;grid-row:span 2}
   .detail{margin-block:22px}.release-body{padding:12px}
   .release-head{grid-template-columns:minmax(0,1fr) auto;padding:13px;gap:4px 8px}
   .release-head>.icon{grid-column:2;grid-row:1/3}

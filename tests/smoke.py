@@ -310,6 +310,15 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("wrong-name.ebuild", internal)
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
 
+    def test_package_icons(self):
+        self.assertIn('class="tile editor" aria-hidden="true"', fetch("/")[0])
+        self.assertIn('url("/icons.woff2")', fetch("/style.css")[0])
+        with urlopen(BASE + "/icons.woff2", timeout=15) as response:
+            self.assertEqual(response.headers.get_content_type(), "font/woff2")
+            font = response.read()
+            self.assertEqual(font[:4], b"wOF2")
+            self.assertEqual(len(font), int.from_bytes(font[8:12], "big"))
+
     def test_shared_filters(self):
         for path in ("/", "/issues", "/news"):
             panel = fetch(path)[0].split("<aside>", 1)[1].split("</aside>", 1)[0]

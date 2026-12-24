@@ -44,25 +44,11 @@ const string logo =
 
 string icon(const string& key) {
     static const Params paths{
-        {"gamepad", "M7 6h10c3 0 4 5 5 11 0 3-3 3-5 0l-2-2H9l-2 2c-2 3-5 3-5 0C3 11 4 6 7 6ZM6 10h4M8 "
-                    "8v4m7-1h.1M18 9h.1"},
-        {"music", "M9 17V6l11-3v11M9 9l11-3M9 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0Zm11-3a3.5 2.5 0 1 1-7 0 "
-                  "3.5 2.5 0 1 1 7 0Z"},
-        {"flask", "M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8m-6 3h.1"},
-        {"editor", "m4 16 12-12q2-2 4 0t0 4L8 20l-5 1ZM14 6l4 4M4 16l4 4"},
-        {"chip", "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"},
-        {"database", "M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm0 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0"},
-        {"mail", "M3 5h18v14H3zM3 6l9 7 9-7"},
         {"search", "M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2 6 5 5"},
         {"filters", "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 4h4v4H7zM13 10h4v4h-4zM9 16h4v4H9z"},
         {"clock", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2"},
         {"repo", "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"},
-        {"box", "m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"},
-        {"terminal", "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4"},
         {"code", "m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"},
-        {"globe", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z"},
-        {"user", "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 21v-2a7 5 0 0 1 14 0v2"},
-        {"film", "M3 4h18v16H3zM10 9l5 3-5 3z"},
         {"sort", "M8 20V4m-5 5 5-5 5 5m3-5v16m5-5-5 5-5-5"},
         {"right", "m9 6 6 6-6 6"},
         {"down", "m6 9 6 6 6-6"},
@@ -501,23 +487,22 @@ string sort_menu(const Plan& p) {
     return s + "</div></details>";
 }
 string package_icon(const string& category) {
-    auto prefix = category.substr(0, category.find('-'));
-    if (category == "dev-python")
-        return R"(<span class="tile code"><svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3776ab" d="M7 6V4Q7 1 12 1t5 3v5q0 2-2 2H9q-4 0-4 5H4q-3 0-3-5t3-5h8V5H7Z"/><path fill="#efb928" d="M17 18v2q0 3-5 3t-5-3v-5q0-2 2-2h6q4 0 4-5h1q3 0 3 5t-3 5h-8v1h5Z"/><g fill="white"><circle cx="9.5" cy="3.5" r="1"/><circle cx="14.5" cy="20.5" r="1"/></g></svg></span>)";
-    static const Params special{{"app-editors", "editor"}, {"dev-db", "database"}, {"sys-kernel", "chip"},
-                                {"media-sound", "music"},  {"games", "gamepad"},   {"sci", "flask"},
-                                {"mail", "mail"}};
-    if (special.contains(category) || special.contains(prefix)) {
-        const auto& choice = special.at(special.contains(category) ? category : prefix);
-        return "<span class=\"tile " + choice + "\">" + icon(choice) + "</span>";
-    }
-    string kind = prefix == "dev"                      ? "code"
-                  : prefix == "net" || prefix == "www" ? "globe"
-                  : prefix == "media"                  ? "film"
-                  : prefix == "sys"                    ? "terminal"
-                  : prefix == "acct"                   ? "user"
-                                                       : "box";
-    return "<span class=\"tile " + kind + "\">" + icon(kind) + "</span>";
+    static const Params tiles{{"dev-python", "python"}, {"dev-java", "java"},      {"dev-ruby", "ruby"},
+                              {"dev-php", "php"},       {"dev-vcs", "git"},        {"dev-db", "database"},
+                              {"dev", "code"},          {"app-editors", "editor"}, {"app-arch", "archive"},
+                              {"app-crypt", "lock"},    {"app-doc", "book"},       {"app-text", "text"},
+                              {"app-i18n", "language"}, {"media-sound", "music"},  {"media-fonts", "font"},
+                              {"media-gfx", "image"},   {"media", "film"},         {"sys-kernel", "chip"},
+                              {"sys-fs", "disk"},       {"sys", "terminal"},       {"acct", "user"},
+                              {"games", "gamepad"},     {"sci", "flask"},          {"mail", "mail"},
+                              {"net", "network"},       {"www", "globe"},          {"dev-js", "js"},
+                              {"net-print", "printer"}, {"x11", "desktop"},        {"gnome", "desktop"},
+                              {"kde", "desktop"}};
+    auto tile = tiles.find(category);
+    if (tile == tiles.end())
+        tile = tiles.find(category.substr(0, category.find('-')));
+    const string kind = tile == tiles.end() ? "box" : tile->second;
+    return "<span class=\"tile " + kind + "\" aria-hidden=\"true\"></span>";
 }
 const Params maintenance_labels{{"archived", "Archived"}, {"unmaintained", "Probably unmaintained"}};
 
@@ -1447,6 +1432,9 @@ Reply render(const Plan& p, const Data& data, const Registry& registry) {
         return about(p);
     if (p.path == "/search.js")
         return {200, search_js, "text/javascript; charset=utf-8"};
+    if (p.path == "/icons.woff2")
+        return {200, string(reinterpret_cast<const char*>(package_icons), sizeof(package_icons)),
+                "font/woff2"};
     if (p.path == "/style.css")
         return {200, style, "text/css; charset=utf-8"};
     if (p.path == "/blocks.svg")

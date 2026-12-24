@@ -76,7 +76,8 @@ static Task<void> respond(Backend& backend, tcp::socket& sock) {
             "frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'");
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
-    res.set(http::field::cache_control, reply.mime.starts_with("text/css") || reply.mime.starts_with("image/")
+    res.set(http::field::cache_control, reply.mime == "font/woff2" || reply.mime.starts_with("text/css") ||
+                                                reply.mime.starts_with("image/")
                                             ? "public, max-age=3600"
                                             : "no-cache");
     if (!reply.location.empty())
