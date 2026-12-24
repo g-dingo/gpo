@@ -358,8 +358,8 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
   .future{max-width:none}
 }
 .code-block{position:relative;min-width:0}
-.code-block>pre{padding-top:2.9rem}
-.code-block>textarea{position:absolute;inset:2.7rem 0 0;width:100%;height:calc(100% - 2.7rem)}
+.code-block>pre::before{content:"";float:right;width:5rem;height:1.9rem}
+.code-block>textarea{display:block;width:100%}
 .copy-code{position:absolute;right:9px;top:8px;padding:4px 10px;color:var(--purple);background:white;border:1px solid currentColor;border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
 .copy-code:hover,.copy-code:focus-visible{background:#f2efff}
 .definition .syntax{color:#b6a4ff}
