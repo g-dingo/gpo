@@ -318,7 +318,7 @@ class IndexTests(unittest.TestCase):
             directory = fetch(path)[0]
             target = f"/{value}" if key == "category" else f"/?{key}={value}"
             self.assertIn(f'href="{target}"', directory)
-            self.assertNotIn('class="minus"', directory)
+            self.assertNotIn('class="minus"', directory.split('<div class="panel">')[-1])
             self.assertNotIn(f"exclude_{key}", directory)
 
     def test_arrow_links_open_new_tabs(self):
@@ -472,6 +472,13 @@ class IndexTests(unittest.TestCase):
         self.assertTrue(entry["partial"])
         self.assertEqual(entry["description"], "Legacy editor")
         self.assertEqual(api("/api/search?q=archive&arch=amd64")["found"], 0)
+
+    def test_maintenance(self):
+        for path in ("/overlays?maintenance=unmaintained&repo=gentoo", "/app-editors/quill"):
+            page, _ = fetch(path)
+            self.assertIn('class="maintenance unmaintained"', page)
+        page, _ = fetch("/overlays?maintenance=archived")
+        self.assertNotIn('class="overlay"', page)
 
     def test_custom_overlays(self):
         combined, _ = fetch("/overlays")

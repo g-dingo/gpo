@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ struct Repository {
     std::vector<Feed> feeds;
     std::vector<Owner> owners;
     string definition;
+    int64_t last_change = 0;
+    bool archived = false;
 };
 struct News {
     string id, date, title, body, repo = "gentoo", lang = "en";

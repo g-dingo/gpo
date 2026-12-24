@@ -50,7 +50,8 @@ static const Params fields{
 
 static bool filter_key(const string& key) {
     return fields.contains(key) || (key.starts_with("exclude_") && fields.contains(key.substr(8))) ||
-           key == "exclude_kind" || key == "exclude_source" || key == "exclude_cause";
+           key == "maintenance" || key == "exclude_maintenance" || key == "exclude_kind" ||
+           key == "exclude_source" || key == "exclude_cause";
 }
 
 string encode(string_view v) {
@@ -166,6 +167,8 @@ static bool valid_filter(const string& key, const string& value) {
         auto arch = architecture(value);
         return component(arch) && std::isalnum(static_cast<unsigned char>(arch.front()));
     }
+    if (key == "maintenance")
+        return value == "archived" || value == "unmaintained";
     if (key == "cause")
         return issue_causes.contains(value);
     if (key == "kind")
@@ -287,7 +290,7 @@ Plan plan(string_view target, const string& collection) {
     std::erase_if(p.args, [&](const auto& arg) {
         if (arg.first == "arch")
             return selected(p.args, "exclude_arch", architecture(arg.second));
-        return (fields.contains(arg.first) || arg.first == "cause") &&
+        return (fields.contains(arg.first) || arg.first == "cause" || arg.first == "maintenance") &&
                selected(p.args, "exclude_" + arg.first, arg.second);
     });
     if (p.path == "/" && p.args.contains("cycle_arch")) {

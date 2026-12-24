@@ -186,6 +186,18 @@ void diagnostics() {
           "outcome and excluded cause survive pagination");
     auto next = render(plan("/issues?page=2", "demo"), {}, report).body;
     check(next.find("item-26") != string::npos && next.find("item-24") == string::npos, "issue pagination");
+    auto& example = report.repos["example"];
+    example.archived = true;
+    example.last_change = 1609459200; // 2021-01-01 UTC
+    auto tags = plan("/overlays?maintenance=archived,unmaintained", "demo");
+    tags.now = 1640995200;
+    auto tagged = render(tags, {}, report).body;
+    check(tagged.contains("maintenance archived") && tagged.contains("maintenance unmaintained"),
+          "both tags at the anniversary");
+    --tags.now;
+    check(!render(tags, {}, report).body.contains("maintenance archived"), "both filters required");
+    check(!render(plan("/issues?exclude_maintenance=archived", "demo"), {}, report).body.contains("item-0"),
+          "exclude archived issues");
     report.repos["broken"].feeds.push_back({"https://example.org/feed", {}, true});
     report.repos["empty"].sources.push_back({"git", "https://user:password@example.org/repo", {}});
     report.selected = {"broken", "empty"};

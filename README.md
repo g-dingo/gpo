@@ -355,3 +355,17 @@ Portage Index is independent of Gentoo, GPO and the overlay maintainers. Ebuilds
 ### Native diagnostics
 
 Optimized Linux builds enable compiler and standard library hardening by default. For local tests use a separate CMake build directory and pass `-DGPO_SANITIZE=ON` to enable AddressSanitizer and UndefinedBehaviorSanitizer. CI runs the `sanitizers` Docker build target and reports clang-tidy findings from the advisory `tidy` target. Run either locally with `docker build --target sanitizers .` or `docker build --target tidy .`.
+
+### Overlay maintenance
+
+“Probably unmaintained” means a calendar year has passed since the latest
+Git or Mercurial commit, or the newest regular file modification when no
+commit date is available. Unknown dates remain untagged. “Archived” is
+independent. Select both filters to require both tags.
+
+With the default registry, sync queries public GitHub, GitLab.com and
+Codeberg project APIs anonymously. No token is needed. Each host gets up
+to 40 requests per hour across normal refreshes. Successful responses are
+cached for seven days in the state directory's archives.json. Errors keep
+the last known status and retry after a day. Initial coverage takes multiple
+refreshes. Explicit --xml registries skip these public lookups.

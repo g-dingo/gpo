@@ -151,3 +151,7 @@ No full-data release test, production network scan, remote workflow, paid resour
 - #23 Published exact-name dictionaries and JS suggestions. All 28 HTTP tests and CTest passed. Refresh the scanner report to enable validation on existing installations.
 - #24 Added a dedicated Gentoo archive import with stale cache, per-item pages, translations and sidebar. The local Git archive fixture and all 28 HTTP tests passed. No live archive sync was run.
 - #11 and #11b Read localized GLEP 68 metadata, restrict package details by version, and aggregate votes per file. Pedantic Clippy, 16 Rust tests, CTest and 29 HTTP tests passed.
+
+### 2026-12-24 — #6 maintenance tags
+
+Added independent calendar-year and archive markers, intersection and exclusion filters, and anonymous public project lookups with persistent host budgets. CTest passed including anniversary and combined-tag checks. All 30 HTTP tests passed with local Git dates. The fixture registry skips external archive APIs, so live provider responses and quotas remain unverified.

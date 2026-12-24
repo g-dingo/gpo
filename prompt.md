@@ -83,7 +83,7 @@ Work strictly within this checkout. Do not explore other local directories. If n
 3. [x] If many overlays propose a package, provide a list of them instead of last overlay with link to it in "Packages" tab
 <!-- 4. Checking whether `/sitemap.xml` is correct. SEO stuff. Needs running our own crawler, better a specialized software (I know a guy btw) -->
 <!-- 5. Fix CI ? Probably fixed now -->
-6. in "Overlays" mark overlay `Probably unmaintained` (on yellowish background) if last commit date is 1 year ago. If on github or whatever it is somehow marked "archived", then `Archived` on orange-ish background-color . Adding filtering to "Overlays" and "Issues" for this. Adding marks for ebuilds from such overlays in "Packages"
+6. [x] in "Overlays" mark overlay `Probably unmaintained` (on yellowish background) if last commit date is 1 year ago. If on github or whatever it is somehow marked "archived", then `Archived` on orange-ish background-color . Adding filtering to "Overlays" and "Issues" for this. Adding marks for ebuilds from such overlays in "Packages"
 7. run `pkgcheck scan --commits --net --repo ./` and put some stuff into "issues" from it. Add filter in "Issues"  like "source: `pkgcraft` `pkgcheck`" . More relevant "causes" filters. Also, entry should tell from which tool the issue is.
 <!-- 8. (totally out of scope, data sciency) combined bugzilla tracking? i.e. tracking issues from everything and spewing them in "packages" for specific package ? Also finding "similar" strings: package names vs issues text -->
 <!-- 9. (totally out of scope, software engineering-ish) finding publicly accessible ebuilds or overlays that are not in layman at github, codeberg or gitlab. Requires deep API diving. -->

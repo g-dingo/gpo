@@ -264,11 +264,10 @@ Task<void> worker(Client& client, Queue& q) {
         } catch (const std::exception& e) {
             data.sync_errors[name] = diagnostic(e.what());
             QUILL_LOG_WARNING(app_logger, "Skipped {}: {}", name, e.what());
-            if (client.cfg.keep && reuse(client.cfg.state, name, entry))
-                data.selected.push_back(name);
-            continue;
+            if (!client.cfg.keep || !reuse(client.cfg.state, name, entry))
+                continue;
         }
-        if (data.history) {
+        if (data.history && !data.sync_errors.contains(name)) {
             try {
                 co_await update_history(client, name, entry);
             } catch (const std::exception& e) {
@@ -276,6 +275,7 @@ Task<void> worker(Client& client, Queue& q) {
                 QUILL_LOG_WARNING(app_logger, "{}: history unavailable: {}", name, e.what());
             }
         }
+        co_await last_change(client, name, entry);
         data.selected.push_back(name);
         QUILL_LOG_INFO(app_logger, "Synced {} via {} in {} ms", name, entry.transport, elapsed_ms(started));
     }
@@ -368,6 +368,7 @@ Task<void> synchronize(Client& client) {
                       [](const string& name) { return std::pair{name != "gentoo", name}; });
     co_await check_sources(client, data);
     co_await check_feeds(client, data);
+    co_await check_archives(client, data);
     read_metadata(cfg.state / "repos", data);
     co_await gentoo_news(client, data);
     publish(cfg.state / "registry.json", write_json(data));

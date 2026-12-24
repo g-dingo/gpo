@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <ctime>
+#include <chrono>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -195,6 +196,8 @@ string layout(const string& active, const string& title, const string& content, 
 }
 
 bool filter_visible(const Plan& p, const string& key) {
+    if (key == "maintenance")
+        return p.directory == "issues" || p.directory == "repo";
     if (p.directory.empty())
         return key == "arch" || key == "flag" || key == "dep" || key == "category" || key == "repo";
     if (p.directory == "issues")
@@ -278,9 +281,10 @@ string pager(const Plan& p, int total) {
     return out + "</nav>";
 }
 
-const Params labels{{"repo", "Overlay"},      {"arch", "Architecture"}, {"flag", "USE flag"},
-                    {"category", "Category"}, {"dep", "Dependency"},    {"kind", "Issue type"},
-                    {"source", "Source"},     {"cause", "Cause"},       {"outcome", "Outcome"}};
+const Params labels{
+    {"repo", "Overlay"},   {"arch", "Architecture"}, {"flag", "USE flag"},           {"category", "Category"},
+    {"dep", "Dependency"}, {"kind", "Issue type"},   {"maintenance", "Maintenance"}, {"source", "Source"},
+    {"cause", "Cause"},    {"outcome", "Outcome"}};
 
 Query without_filter(const Plan& p, const string& key, const string& value) {
     auto args = p.args;
@@ -500,12 +504,64 @@ string package_icon(const string& category) {
                                                        : "box";
     return "<span class=\"tile " + kind + "\">" + icon(kind) + "</span>";
 }
-string package_row(const Package& item, const Names& names, int64_t now) {
+const Params maintenance_labels{{"archived", "Archived"}, {"unmaintained", "Probably unmaintained"}};
+
+bool tagged(const Registry& registry, const string& name, const string& tag, int64_t now) {
+    using namespace std::chrono;
+    auto it = registry.repos.find(name);
+    if (it == registry.repos.end())
+        return false;
+    const auto& repo = it->second;
+    if (tag == "archived")
+        return repo.archived;
+    if (repo.last_change <= 0)
+        return false;
+    auto change = sys_seconds{seconds{repo.last_change}};
+    auto day = floor<days>(change);
+    return sys_days{year_month_day{day} + years{1}} + (change - day) <= sys_seconds{seconds{now}};
+}
+
+string maintenance_tags(const Registry& registry, const string& name, int64_t now) {
+    string tags;
+    for (const auto& [key, label] : maintenance_labels)
+        if (tagged(registry, name, key, now))
+            tags += "<span class=\"maintenance " + key + "\">" + label + "</span>";
+    return tags;
+}
+
+bool maintenance_matches(const Plan& p, const Registry& registry, const string& name) {
+    for (const auto& [key, label] : maintenance_labels) {
+        if (selected(p.args, "maintenance", key) && !tagged(registry, name, key, p.now))
+            return false;
+        if (selected(p.args, "exclude_maintenance", key) && tagged(registry, name, key, p.now))
+            return false;
+    }
+    return true;
+}
+
+string maintenance_filters(const Plan& p) {
+    string bar = "<nav class=\"chips directory-filters\" aria-label=\"Maintenance\"><b>Maintenance</b>";
+    for (const auto& [key, label] : maintenance_labels) {
+        if (selected(p.args, "exclude_maintenance", key))
+            continue;
+        auto args = without_filter(p, "maintenance", key);
+        bool active = selected(p.args, "maintenance", key);
+        if (!active)
+            args.emplace("maintenance", key);
+        bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + href(p.path, args) + "\"" +
+               (active ? " aria-current=\"page\"" : "") + ">" + label + "</a>" +
+               omit_link(p, "maintenance", key) + "</span>";
+    }
+    return bar + "</nav>";
+}
+
+string package_row(const Registry& registry, const Package& item, const Names& names, int64_t now) {
     string origins;
     for (size_t i = 0; i < std::min(names.size(), size_t{2}); ++i) {
         const auto& repo = names[i];
         origins += "<span class=\"provider\"><a href=\"" + href("/", {{"repo", repo}}) + "\">" +
-                   icon("repo") + escape(repo) + "</a>" + overlay_link(repo) + "</span>";
+                   icon("repo") + escape(repo) + "</a>" + overlay_link(repo) +
+                   maintenance_tags(registry, repo, now) + "</span>";
     }
     if (names.size() > 2) {
         string rest;
@@ -555,8 +611,9 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
              "indexed overlays. Future dates appear last.</p>";
     s += "<div class=\"panel\">";
     for (const auto& row : data.items)
-        s += package_row(
-            row, data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo}, p.now);
+        s += package_row(registry, row,
+                         data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo},
+                         p.now);
     if (data.items.empty())
         s += "<div class=\"empty\"><h3>No matching packages</h3><p>Try a shorter query or clear a "
              "filter.</p><a href=\"/\">Browse all packages</a></div>";
@@ -582,8 +639,8 @@ Reply issues(const Plan& p, const Registry& registry) {
         const auto& origin = issue.repo;
         const auto& type = issue.kind;
         const string reason = issue_causes.contains(issue.cause) ? issue.cause : "other";
-        if (!matches(p.args, "repo", origin) || selected(p.args, "exclude_kind", type) ||
-            selected(p.args, "exclude_cause", reason))
+        if (!maintenance_matches(p, registry, origin) || !matches(p.args, "repo", origin) ||
+            selected(p.args, "exclude_kind", type) || selected(p.args, "exclude_cause", reason))
             continue;
         if (!q.empty() && !lower(origin + " " + issue.subject + " " + issue.message + " " + issue.action +
                                  " " + issue_causes.at(reason) + " " + issue.log)
@@ -649,8 +706,9 @@ Reply issues(const Plan& p, const Registry& registry) {
                 add(value, caption);
         return bar + "</nav>";
     };
-    s += facet("kind", types, by_type, true) + facet("cause", issue_causes, by_cause, true) +
-         facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
+    s += maintenance_filters(p) + facet("kind", types, by_type, true) +
+         facet("cause", issue_causes, by_cause, true) + facet("outcome", issue_outcomes, by_outcome, false) +
+         chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";
     return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section>");
@@ -897,14 +955,15 @@ string definition_html(string_view input, bool json) {
     return html + "</code></pre>";
 }
 
-string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n,
-                   bool expanded) {
+string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n, bool expanded,
+                   int64_t now) {
     const auto listing = n ? Listing{} : listed_only(registry, name);
     const bool failed = contains(registry.failed, name);
     string row = string("<details class=\"overlay\"") + (expanded ? " open" : "") +
                  "><summary><span class=\"overlay-info\"><span "
                  "class=\"overlay-title\"><strong>" +
                  escape(name) + "</strong>";
+    row += maintenance_tags(registry, name, now);
     if (repo.custom || repo.official)
         row += "<span class=\"version\">" + string(repo.custom ? "Custom" : "Official") + "</span>";
     const auto link = repository_url(registry, name);
@@ -1000,7 +1059,8 @@ string localized(const Params& texts, const string& english = {}) {
     string more;
     for (const auto& [language, text] : texts) {
         if (language != first)
-            more += "<p lang=\"" + escape(language) + "\"><b>" + escape(language) + "</b> · " + escape(text) + "</p>";
+            more += "<p lang=\"" + escape(language) + "\"><b>" + escape(language) + "</b> · " + escape(text) +
+                    "</p>";
     }
     if (!more.empty())
         result += "<details><summary>Translations</summary>" + more + "</details>";
@@ -1045,7 +1105,7 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         if (!q.empty() && lower(name + " " + description(name)).find(q) == string::npos)
             continue;
         if (overlays) {
-            if (!matches(p.args, "repo", name))
+            if (!maintenance_matches(p, registry, name) || !matches(p.args, "repo", name))
                 continue;
             const bool custom = entries.contains(name) && entries.at(name).custom;
             const bool status_matches = status.empty() || status == (n ? "indexed" : "listed");
@@ -1085,6 +1145,8 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
              link("source", "custom", "Custom", customCount) + "</nav>";
     } else
         s += "<span class=\"legend\">Packages</span></div>";
+    if (overlays)
+        s += maintenance_filters(p);
     s += chips(p) + "<div class=\"panel\">";
     int start = (p.page - 1) * p.limit;
     for (int i = start; i < std::min(int(keys.size()), start + p.limit); i++) {
@@ -1093,7 +1155,7 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         if (overlays) {
             static const Repository unknown;
             s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n,
-                             p.args.contains("repo") && keys.size() == 1);
+                             p.args.contains("repo") && keys.size() == 1, p.now);
             continue;
         }
         s += "<div class=\"entry\"><div><a href=\"" +
@@ -1112,9 +1174,9 @@ string metadata(const string& label, const string& value) {
         return "";
     return "<dt>" + label + "</dt><dd>" + value + "</dd>";
 }
-string version(const Package& item, const Registry& registry) {
+string version(const Package& item, const Registry& registry, int64_t now) {
     string id = escape(item.id), repo = item.repo, path = "/ebuild/" + id;
-    string link = overlay_link(repo, repo);
+    string link = overlay_link(repo, repo) + maintenance_tags(registry, repo, now);
     const auto filter = href("/", {{"repo", repo}});
     string out =
         "<details id=\"v" + id +
@@ -1200,7 +1262,7 @@ string details_page(const Plan& p, const Data& data, const Registry& registry) {
                count(data.found) + "</span></h2><a href=\"" + href("/", {{"dep", atom}}) + "\"" + new_tab +
                ">Reverse dependencies " + icon("arrow") + "</a></div>";
     for (auto& row : rows)
-        s += version(row, registry);
+        s += version(row, registry, p.now);
     s += "<a href=\"" + href("/glsa", {{"q", atom}}) + "\"" + new_tab + ">Search security advisories " +
          icon("arrow") + "</a>";
     const string description =

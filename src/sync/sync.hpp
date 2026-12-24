@@ -59,6 +59,8 @@ std::vector<News> read_news(const fs::path& directory, const string& name);
 void read_metadata(const fs::path& repos, Registry& registry);
 Task<void> check_sources(Client&, Registry&);
 Task<void> check_feeds(Client&, Registry&);
+Task<void> check_archives(Client&, Registry&);
+Task<void> last_change(Client&, const string&, Repository&);
 Task<void> update_history(Client&, const string& name, Repository&);
 Task<void> synchronize(Client&);
 } // namespace gpo::syncer
