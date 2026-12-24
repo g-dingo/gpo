@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "io.hpp"
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -105,8 +106,10 @@ static Task<void> session(Backend& backend, tcp::socket sock, unsigned& count) {
         if (!done)
             QUILL_LOG_WARNING(app_logger, "HTTP session timed out");
     } catch (const boost::system::system_error& e) {
+        gpo::log_exception();
         QUILL_LOG_WARNING(app_logger, "Incomplete HTTP exchange: {}", e.code().message());
     } catch (const std::exception& e) {
+        gpo::log_exception();
         QUILL_LOG_ERROR(app_logger, "Session failed: {}", e.what());
     }
 }

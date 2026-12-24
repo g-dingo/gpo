@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
 #include <gpo/log.hpp>
 #include "codec.hpp"
@@ -99,6 +100,7 @@ Task<Registry> registry(Client& client) {
         try {
             co_await client.download(url, path, 16 * 1024 * 1024);
         } catch (const std::exception& e) {
+            gpo::log_exception();
             errors += url + " " + e.what() + "\n";
             continue;
         }
@@ -209,6 +211,7 @@ Task<void> sync_one(Client& client, const string& name, Repository& entry) {
             co_await checkout(client, *src, stage);
             src->check = Check{true, {}};
         } catch (const std::exception& e) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Syncing {} via {} {} failed after {} ms", name, src->type,
                               log_url(*src), elapsed_ms(started));
             src->check = Check{false, "Checkout failed"};
@@ -262,6 +265,7 @@ Task<void> worker(Client& client, Queue& q) {
         try {
             co_await sync_one(client, name, entry);
         } catch (const std::exception& e) {
+            gpo::log_exception();
             data.sync_errors[name] = diagnostic(e.what());
             QUILL_LOG_WARNING(app_logger, "Skipped {}: {}", name, e.what());
             if (!client.cfg.keep || !reuse(client.cfg.state, name, entry))
@@ -271,6 +275,7 @@ Task<void> worker(Client& client, Queue& q) {
             try {
                 co_await update_history(client, name, entry);
             } catch (const std::exception& e) {
+                gpo::log_exception();
                 data.history_errors[name] = diagnostic(e.what());
                 QUILL_LOG_WARNING(app_logger, "{}: history unavailable: {}", name, e.what());
             }
@@ -313,11 +318,13 @@ Task<void> gentoo_news(Client& client, Registry& data) {
             throw runtime_error("No readable news items");
         publish(cache, write_json(archive));
     } catch (const std::exception& e) {
+        gpo::log_exception();
         QUILL_LOG_WARNING(app_logger, "Gentoo news refresh failed: {}", e.what());
         if (fs::is_regular_file(fs::symlink_status(cache))) {
             try {
                 archive = read_json<std::vector<News>>(read_file(cache));
             } catch (const std::exception& error) {
+                gpo::log_exception();
                 QUILL_LOG_WARNING(app_logger, "Unreadable Gentoo news cache: {}", error.what());
             }
         }
@@ -400,6 +407,7 @@ int main(int argc, char** argv) {
         if (signal)
             return 128 + *signal;
     } catch (const std::exception& e) {
+        gpo::log_exception();
         std::cerr << "gpo-sync: " << e.what() << '\n';
         return 1;
     }

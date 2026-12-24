@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
 
 namespace gpo::syncer {
@@ -49,8 +50,10 @@ Task<bool> refresh_git(Client& client, const fs::path& dir, const string& url) {
     } catch (const std::exception& e) {
         string_view why = e.what();
         if (why.contains("mismatched algorithms") || why.contains("object format mismatch") ||
-            why.contains("incompatible object format"))
+            why.contains("incompatible object format")) {
+            gpo::log_exception();
             co_return false;
+        }
         throw;
     }
     const auto kind =

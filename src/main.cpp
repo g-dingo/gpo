@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "io.hpp"
 #include "codec.hpp"
 #include <gpo/log.hpp>
@@ -126,6 +127,7 @@ Task<void> Backend::index(string file) {
         try {
             co_await request("DELETE", collection);
         } catch (...) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Check unused collection {}", name);
         }
         std::rethrow_exception(failure);
@@ -139,6 +141,7 @@ Task<void> Backend::index(string file) {
         try {
             require_success(co_await request("DELETE", "/collections/" + previous + "?compact_store=true"));
         } catch (const std::exception& e) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Old collection retained: {}", e.what());
         }
     }
@@ -221,6 +224,7 @@ static Task<int64_t> publication_time(Backend& backend) {
         else if (response && response->status == 404)
             backend.last_indexed_at = 0;
     } catch (const std::exception& e) {
+        gpo::log_exception();
         QUILL_LOG_WARNING(app_logger, "Unable to read publication time: {}", e.what());
     }
     co_return backend.last_indexed_at;
@@ -340,8 +344,10 @@ Task<Reply> Backend::handle(string target, bool live) {
             co_return error_page(404, "Category not found.", api, last_indexed_at);
         co_return render(p, data, registry);
     } catch (const ClientError& e) {
+        gpo::log_exception();
         co_return error_page(e.status, e.what(), api, last_indexed_at);
     } catch (const std::exception& e) {
+        gpo::log_exception();
         QUILL_LOG_ERROR(app_logger, "Request failed: {}", e.what());
         co_return error_page(503, "The package index is unavailable. Try again shortly.", api,
                              last_indexed_at);
@@ -370,6 +376,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     } catch (const std::exception& e) {
+        gpo::log_exception();
         std::cerr << "gpo: " << e.what() << '\n';
         return 1;
     }

@@ -167,3 +167,7 @@ Compose runs pkgcheck 0.10.49 without networking after the parser. The first CLI
 ### 2026-12-24 — Routine C++ results
 
 Moved path decoding, filter parsing, request planning and vocabulary validation to std::expected. Switched subprocess pipes to Corral's asio_nothrow_awaitable for normal EOF. CTest and the 31 HTTP tests passed with offline pkgcheck enabled.
+
+### 2026-12-24 — Exception diagnostics
+
+Conan libbacktrace/cci.20210118 built libbacktrace.a and both headers. Linked Boost 1.88 stacktrace_backtrace and stacktrace_from_exception. The latter requires pulling its interposer from the static archive on Linux. Traces go to stderr with the handler location and an explicit throw-site or catch-site label. The release build passed CTest including an invalid sync option test. The loopback pipeline logged 11 throw-site traces from fixture failures and passed 31 HTTP tests. No replacement Conan recipe was needed.

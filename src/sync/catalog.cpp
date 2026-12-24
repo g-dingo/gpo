@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
 #include <gpo/log.hpp>
 #include "codec.hpp"
@@ -185,6 +186,7 @@ Registry catalog(const string& xml, const fs::path& custom) {
     try {
         extra = read_json<std::vector<glz::raw_json>, true>(read_file(custom));
     } catch (const std::exception&) {
+        gpo::log_exception();
         throw runtime_error("Cannot read custom overlays. Expected a JSON array with name and url.");
     }
     for (const auto& raw : extra) {
@@ -278,6 +280,7 @@ Task<void> check_source(Client& client, const string& name, Source& source) {
             words = args("cvs", "-f", "-q", "-d", command.at(4), "rlog", "-h",
                          command.back() + "/profiles/repo_name");
         } catch (const std::exception&) {
+            gpo::log_exception();
             source.check = Check{false, "Invalid CVS source"};
             co_return;
         }
@@ -306,6 +309,7 @@ Task<void> check_source(Client& client, const string& name, Source& source) {
             std::min(client.cfg.timeout, client.cfg.check_timeout));
         source.check = output ? Check{true, {}} : Check{false, "Empty response"};
     } catch (const std::exception& e) {
+        gpo::log_exception();
         // Never expose a raw remote message, credentials or a local path.
         source.check =
             Check{false, string_view(e.what()).contains("timed out") ? "Check timed out"
@@ -347,6 +351,7 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
             if (!feed.ok)
                 feed.error = "Response is not a valid RSS or Atom feed";
         } catch (const std::exception& e) {
+            gpo::log_exception();
             feed.error = feed_error(e.what());
         }
         std::error_code ec;

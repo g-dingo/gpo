@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
 #include "codec.hpp"
 #include <algorithm>
@@ -18,6 +19,7 @@ Task<void> last_change(Client& client, const string& name, Repository& repo) {
                 std::errc{})
                 co_return;
         } catch (const std::exception& e) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "{}: commit time unavailable: {}", name, e.what());
         }
     }
@@ -107,6 +109,7 @@ Task<void> check_archives(Client& client, Registry& data) {
         try {
             state = read_json<Cache>(read_file(file));
         } catch (const std::exception&) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Ignoring invalid archive cache");
         }
     }
@@ -142,6 +145,7 @@ Task<void> check_archives(Client& client, Registry& data) {
                 status.next = now + 7 * 86400;
             }
         } catch (const std::exception& e) {
+            gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Archive status unavailable for {}: {}", key, e.what());
             string message = e.what();
             if (message.contains("429") || message.contains("403"))

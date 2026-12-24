@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
 #include "codec.hpp"
 #include <charconv>
@@ -78,6 +79,7 @@ Task<void> git_dates(Client& client, const fs::path& dir, const string& ref, His
             co_await client.run(dir, args("git", "merge-base", "--is-ancestor", history.head, head));
             incremental = true;
         } catch (const std::exception&) { /* Rewritten history. Walk from the roots. */
+            gpo::log_exception();
         }
     }
     if (!incremental) {
@@ -200,6 +202,7 @@ Task<void> update_history(Client& client, const string& name, Repository& entry)
                 try {
                     history = read_json<History>(read_file(file));
                 } catch (const std::exception&) { /* Rebuild an unreadable cache. */
+                    gpo::log_exception();
                 }
             }
             if (history.url != url) {
@@ -222,6 +225,7 @@ Task<void> update_history(Client& client, const string& name, Repository& entry)
                 publish(file, write_json(history));
             co_return;
         } catch (const std::exception& e) {
+            gpo::log_exception();
             errors += url + "\n" + e.what() + "\n";
         }
     }
