@@ -60,7 +60,9 @@ case "${1:-}" in
       1) set -- "$@" --generate;;
       auto) set -- "$@" --generate-auto;;
     esac
-    exec gpo-scan "$@";;
+    qa=$(job_switch GPO_PKGCHECK "${GPO_PKGCHECK:-0}")
+    gpo-scan "$@"
+    if [ "$qa" = 1 ]; then gpo-qa "$state" "$output"; fi;;
   index)
     url="http://${TYPESENSE_HOST:-127.0.0.1}:${TYPESENSE_PORT:-8108}/health"
     attempts=0

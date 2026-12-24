@@ -291,6 +291,12 @@ class IndexTests(unittest.TestCase):
             self.assertIn(f'name="cycle_arch" value="amd64" data-state="{state}"', body)
 
     def test_issue_sources(self):
+        if os.environ.get("GPO_PKGCHECK") == "1":
+            qa, _ = fetch("/issues?source=pkgcheck")
+            self.assertIn("InvalidCopyright", qa)
+            self.assertNotIn("nonexistent package: dev-libs/ink", qa)
+            self.assertIn("pkgcheck · error", qa)
+            self.assertNotIn("Non-public feed address", qa)
         issues, _ = fetch("/issues?source=pkgcraft")
         self.assertIn("wrong-name.ebuild", issues)
         self.assertNotIn("Non-public feed address", issues)

@@ -52,10 +52,14 @@ RUN rustup component add clippy \
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates openssl git mercurial cvs curl rsync tar gzip libstdc++6 \
+    ca-certificates openssl git mercurial cvs curl rsync tar gzip libstdc++6 python3-venv bash \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home --shell /usr/sbin/nologin gpo \
     && install -d -o gpo -g gpo /state /output /logs
+RUN python3 -m venv /opt/qa \
+    && /opt/qa/bin/pip install --no-cache-dir pkgcheck==0.10.49
+ENV PATH="/opt/qa/bin:${PATH}"
+COPY --chmod=755 scripts/qa.py /usr/local/bin/gpo-qa
 COPY --from=cpp /src/build/gpo /src/build/gpo-sync /usr/local/bin/
 COPY --from=rust /src/target/release/gpo-scan /usr/local/bin/
 COPY --chmod=755 scripts/job.sh /usr/local/bin/gpo-job

@@ -159,3 +159,7 @@ Added independent calendar-year and archive markers, intersection and exclusion 
 ### 2026-12-24 — #7 issue sources
 
 Added per-diagnostic attribution and path-specific source filters. App checks such as KEYWORDS conflicts remain internal even when pkgcraft parsed the package. CTest, Clippy, 16 Rust tests and 31 fixture HTTP tests passed. The ordinary pkgcheck fixture emitted 11 diagnostics before exiting with an error on a missing Manifest. Preserve partial output and report incomplete scans separately.
+
+### 2026-12-24 — #7 offline pkgcheck
+
+Compose runs pkgcheck 0.10.49 without networking after the parser. The first CLI test picked up default Gentoo profiles and reported dev-libs/ink missing. An isolated pkgcore config bound to the fixture Gentoo tree removed the spurious finding. The final fixture run retained 16 findings and one incomplete-scan warning alongside seven existing diagnostics. All 31 HTTP tests passed including the pkgcheck source filter. Compose argument tests, refresh script tests and Compose validation passed. Docker image builds and a full-scale scan remain untested. Network work remains open.

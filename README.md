@@ -369,3 +369,16 @@ to 40 requests per hour across normal refreshes. Successful responses are
 cached for seven days in the state directory's archives.json. Errors keep
 the last known status and retry after a day. Initial coverage takes multiple
 refreshes. Explicit --xml registries skip these public lookups.
+
+### Offline package QA
+
+Compose enables `GPO_PKGCHECK=1` for the network-disabled scan container.
+Each refresh runs the ordinary pkgcheck checks against each selected checkout,
+including Gentoo, with one worker and a 30-minute timeout per repository.
+It uses the synced Gentoo tree as the master. The report retains all severities
+and marks incomplete scans. Issue filters accept `source=pkgcheck`,
+`source=pkgcraft` and `source=internal`. Publication still follows a successful
+index update. No commit checks run.
+
+pkgcheck can evaluate ebuild metadata even when the Rust scanner uses cached
+data. Set `GPO_PKGCHECK=0` as well as `GPO_GENERATE=0` for static-only scans.

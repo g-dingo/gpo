@@ -17,6 +17,7 @@
 !tests/unit.cpp
 !scripts/
 !scripts/job.sh
+!scripts/qa.py
 parser/target
 !parser/tests/
 !parser/tests/**

@@ -62,6 +62,7 @@ services:
     environment:
       # Use the selected repositories in /state/registry.json, including custom ones.
       GPO_SCAN_JOBS: ${GPO_SCAN_JOBS:-4}
+      GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
       GPO_GENERATE: ${GPO_GENERATE:-auto}
       GPO_KEEP_GOING: ${GPO_KEEP_GOING:-auto}
     network_mode: none
