@@ -401,9 +401,9 @@ Task<Status> synchronize(Client& client) {
         co_return std::unexpected("Sync incomplete. " + std::to_string(data.failed.size()) + " failed.");
     std::ranges::sort(data.selected, {},
                       [](const string& name) { return std::pair{name != "gentoo", name}; });
-    co_await check_sources(client, data);
-    co_await check_feeds(client, data);
-    co_await check_archives(client, data);
+    co_await check_sources(client, data, names);
+    co_await check_feeds(client, data, names);
+    co_await check_archives(client, data, names);
     read_metadata(cfg.state / "repos", data);
     co_await gentoo_news(client, data);
     publish(cfg.state / "registry.json", write_json(data));

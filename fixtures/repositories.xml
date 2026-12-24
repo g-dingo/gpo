@@ -18,6 +18,7 @@
   </repo>
   <repo status="unofficial">
     <name>unselected</name>
+    <feed>http://127.0.0.1:9/skipped-feed</feed>
     <source type="git">https://example.org/unselected.git</source>
   </repo>
 </repositories>

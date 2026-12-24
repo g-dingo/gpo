@@ -64,9 +64,9 @@ Every sync refreshes the Layman XML, merges the custom list, selects the request
 
 Each collapsed row shows one status per sync URL in registry order and one per feed when present. Expand the row for the actual feed links, source list and diagnostics. The web service displays the last sync snapshot. Opening a page makes no requests to overlay servers.
 
-For sync URLs, ✅ means a checkout succeeded or the endpoint answered an anonymous protocol check. Workers check alternate and unselected URLs with `git ls-remote` for HEAD, `hg identify`, `rsync --list-only` or CVS `rlog` on `profiles/repo_name`. These checks do not download another tree. ❌ means the checkout or check failed, timed out or uses an unsupported method. ⭕️ means the URL requires SSH and was skipped because sync is anonymous. No login is attempted. A dash means no result was recorded. A successful check alone cannot guarantee a complete checkout.
+For sync URLs, ✅ means a checkout succeeded or the endpoint answered an anonymous protocol check. Workers check alternate URLs of selected overlays with `git ls-remote` for HEAD, `hg identify`, `rsync --list-only` or CVS `rlog` on `profiles/repo_name`. These checks do not download another tree. ❌ means the checkout or check failed, timed out or uses an unsupported method. ⭕️ means the URL requires SSH and was skipped because sync is anonymous. No login is attempted. A dash means no result was recorded. A successful check alone cannot guarantee a complete checkout.
 
-For feeds, ✅ means the response contained RSS or Atom XML. ❌ indicates a failure. The diagnostic appears inside the expanded row and on [Issues](http://127.0.0.1:8080/issues?cause=feed). A feed failure does not block indexing. Workers check registered feeds even for unselected overlays, follow up to five redirects and read at most 4 MiB per feed. Each destination must resolve to a public address. For local tests a loopback registry can serve feeds on its own origin. Both source and feed checks respect `GPO_JOBS`.
+For feeds, ✅ means the response contained RSS or Atom XML. ❌ indicates a failure. The diagnostic appears inside the expanded row and on [Issues](http://127.0.0.1:8080/issues?cause=feed). A feed failure does not block indexing. Workers check feeds of selected overlays, follow up to five redirects and read at most 4 MiB per feed. Each destination must resolve to a public address. For local tests a loopback registry can serve feeds on its own origin. Both source and feed checks respect `GPO_JOBS`.
 
 Each C++ worker takes one overlay from a shared queue. It tries all usable anonymous Git URLs before falling back to another transport, even if rsync is listed first. A reusable full Git clone takes priority, followed by GitHub HTTPS, other HTTPS Git mirrors, then HTTP Git and `git://`. Ties follow registry order. Mercurial, CVS and optionally rsync are fallback checkouts. Once a Git URL works, the worker only probes the remaining URLs. The worker stops at the first viable checkout and records both the original source and the public repository URL. With keep-going enabled, a failed download can fall back to the last usable managed checkout.
 
@@ -141,7 +141,7 @@ Switches accept `0`/`1`, `false`/`true`, `no`/`yes` or `off`/`on`, regardless of
 | `GPO_JOBS` | `4` | Sync `--jobs` sets concurrent overlay workers, from 1 to 16 |
 | `GPO_SCAN_JOBS` | `4` | Scan `--jobs` sets parser threads per overlay, from 1 to 16 |
 | `GPO_SYNC_TIMEOUT` | `900` | Sync `--sync-timeout` sets the limit per network transfer, including Git clones and updates |
-| `GPO_CHECK_TIMEOUT` | `15` | Sync `--check-timeout` limits each alternate or unselected URL check |
+| `GPO_CHECK_TIMEOUT` | `15` | Sync `--check-timeout` limits each alternate URL check |
 | `GPO_FEED_TIMEOUT` | `15` | Sync `--feed-timeout` limits each feed check, including redirects |
 | `GPO_CONNECT_TIMEOUT` | `45` | Sync `--connect-timeout` sets the Beast and rsync connection timeout |
 | `GPO_STALL_TIMEOUT` | `240` | Sync `--stall-timeout` sets the Git low-speed window below 100 bytes/s and the rsync inactivity timeout |
@@ -370,6 +370,8 @@ Optimized Linux builds enable compiler and standard library hardening by default
 Git or Mercurial commit, or the newest regular file modification when no
 commit date is available. Unknown dates remain untagged. “Archived” is
 independent. Select both filters to require both tags.
+
+Only overlays selected by `GPO_REPOS`, including Gentoo, receive sync URL probes, feed checks and archive lookups. Unselected overlays stay listed with unchecked URLs.
 
 With the default registry, sync queries public GitHub, GitLab.com and
 Codeberg project APIs anonymously. No token is needed. Each host gets up

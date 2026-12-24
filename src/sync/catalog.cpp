@@ -359,7 +359,7 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
         try {
             co_await client.download(feed.url, file, 4 * 1024 * 1024, true);
             feed.ok = is_feed(read_file(file));
-            if (!feed.ok)
+            if (feed.ok == false)
                 feed.error = "Response is not a valid RSS or Atom feed";
         } catch (const std::exception& e) {
             gpo::log_exception();
@@ -371,10 +371,10 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
 }
 } // namespace
 
-Task<void> check_sources(Client& client, Registry& data) {
+Task<void> check_sources(Client& client, Registry& data, const std::set<string>& names) {
     SourceQueue queue;
-    for (auto& [name, repo] : data.repos)
-        for (auto& source : repo.sources)
+    for (const auto& name : names)
+        for (auto& source : data.repos.at(name).sources)
             if (!source.check)
                 queue.items.emplace_back(name, &source);
     if (queue.items.empty())
@@ -386,11 +386,13 @@ Task<void> check_sources(Client& client, Registry& data) {
     };
 }
 
-Task<void> check_feeds(Client& client, Registry& data) {
+Task<void> check_feeds(Client& client, Registry& data, const std::set<string>& names) {
     FeedQueue queue;
-    for (auto& [name, repo] : data.repos)
-        for (auto& feed : repo.feeds)
+    for (const auto& name : names)
+        for (auto& feed : data.repos.at(name).feeds) {
+            feed.ok = false;
             queue.items.push_back(&feed);
+        }
     if (queue.items.empty())
         co_return;
     CORRAL_WITH_NURSERY(workers) {

@@ -189,3 +189,7 @@ The catalog uses Overlay for the domain type and keeps repo keys in public URLs 
 ### Process handling and owner aliases
 
 Added multiple owner nicknames and verified the edited custom file with --list. GPO_REPOS selection covered an omitted custom overlay, explicit selection and all. Process launch, exit, drain, timeout and wait errors now propagate as results through sync, probes, news and history. Per-operation Quill trace_l2 loggers record pipe reads. Exception messages appear alongside frames. CTest, all 31 HTTP tests, clipboard comparisons, process timeout and cancellation tests, Compose checks and refresh ordering passed. The full external transport matrix was not run.
+
+### Limit probes to the requested overlays
+
+Source probes, feed checks and hosting archive lookups use the checkout selection, including Gentoo and requested overlays whose checkout failed. Unselected entries stay listed with unchecked URLs and produce no feed issues. Verified explicit and all selections, both CTests and 31 fixture HTTP tests. A fake downloader verified archive request selection and cache reuse without contacting providers.

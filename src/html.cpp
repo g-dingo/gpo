@@ -966,7 +966,7 @@ string definition_html(const Overlay& overlay, bool failed) {
         } else if (!sync && feed < overlay.feeds.size()) {
             const auto& item = overlay.feeds[feed++];
             label = "Feed " + std::to_string(feed);
-            check = Check{item.ok, item.error};
+            check = item.check();
         } else
             return;
         html += "<span data-annotation>" + check_icon(label, check) + " </span>";
@@ -1085,7 +1085,7 @@ string overlay_row(const Registry& registry, const string& name, const Overlay& 
         row += "<span>Feed";
         for (size_t i = 0; i < repo.feeds.size(); ++i) {
             const auto& feed = repo.feeds[i];
-            row += " " + check_icon("Feed " + std::to_string(i + 1), Check{feed.ok, feed.error});
+            row += " " + check_icon("Feed " + std::to_string(i + 1), feed.check());
         }
         row += "</span>";
     }
@@ -1109,10 +1109,10 @@ string overlay_row(const Registry& registry, const string& name, const Overlay& 
     for (const auto& feed : repo.feeds) {
         if (repo.definition.empty()) {
             const auto anchor = outside(feed.url, feed.url);
-            row += "<span class=\"feed-link\">" + check_icon("Feed", Check{feed.ok, feed.error}) +
+            row += "<span class=\"feed-link\">" + check_icon("Feed", feed.check()) +
                    (anchor.empty() ? "Invalid feed URL" : anchor) + "</span>";
         }
-        if (!feed.ok) {
+        if (feed.ok == false) {
             feed_error = true;
             if (repo.definition.empty())
                 row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";

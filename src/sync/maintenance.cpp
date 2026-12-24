@@ -102,7 +102,7 @@ string endpoint(const Overlay& repo) {
 }
 } // namespace
 
-Task<void> check_archives(Client& client, Registry& data) {
+Task<void> check_archives(Client& client, Registry& data, const std::set<string>& requested) {
     if (!client.cfg.xml.empty())
         co_return;
     auto file = client.cfg.state / "archives.json";
@@ -117,8 +117,8 @@ Task<void> check_archives(Client& client, Registry& data) {
         }
     }
     std::map<string, Names> projects;
-    for (const auto& [name, repo] : data.repos)
-        if (auto key = endpoint(repo); !key.empty())
+    for (const auto& name : requested)
+        if (auto key = endpoint(data.repos.at(name)); !key.empty())
             projects[key].push_back(name);
     Names order;
     for (const auto& [key, _] : projects) {

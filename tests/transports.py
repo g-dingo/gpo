@@ -305,7 +305,16 @@ def refresh_test(base, state, sources):
     assert set(history["added"].values()) == {1700000000}
     assert not (state / "history/gentoo.git").exists()
     report = json.loads((state / "registry.json").read_text())
-    checks = [s["check"] for s in report["repos"]["unselected"]["sources"]]
+    assert all(s.get("check") is None for s in report["repos"]["unselected"]["sources"])
+    assert not (state / "repos/unselected").exists()
+
+    # The same URLs still receive checks when listed as alternate Gentoo sources.
+    original = manifest.read_text()
+    manifest.write_text(original.replace("</repo><repo><name>unselected</name>", ""))
+    run(base, *command)
+    manifest.write_text(original)
+    report = json.loads((state / "registry.json").read_text())
+    checks = [s["check"] for s in report["repos"]["gentoo"]["sources"][1:]]
     assert [c["ok"] for c in checks] == [True] * len(sources) + [False, False], checks
     assert "SSH" in checks[-1]["error"]
     assert not (state / "repos/unselected").exists()

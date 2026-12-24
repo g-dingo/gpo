@@ -22,7 +22,12 @@ struct Source {
 };
 struct Feed {
     string url, error;
-    bool ok = false;
+    std::optional<bool> ok;
+    std::optional<Check> check() const {
+        if (!ok.has_value())
+            return std::nullopt;
+        return Check{*ok, error};
+    }
 };
 struct Owner {
     string name, email;

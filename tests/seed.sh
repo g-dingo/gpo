@@ -66,6 +66,7 @@ export TEST_GIT="$(command -v git)" TEST_ORIGIN="$tmp"
 cat > "$tmp/git" <<'GIT'
 #!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
+printf '%s\n' "$*" >> "$TEST_ORIGIN/git-calls"
 exec "$TEST_GIT" -c "url.file://$TEST_ORIGIN/.insteadOf=https://example.org/" "$@"
 GIT
 chmod +x "$tmp/git"
@@ -75,6 +76,10 @@ gpo-sync --xml "$GPO_XML" --state "$state" --list | grep -q '^local-kit[[:space:
 # Custom entries are listed even when only Gentoo is selected.
 GPO_STATE="$tmp/only" GPO_REPOS=gentoo "$job" sync
 test ! -d "$tmp/only/repos/local-kit"
+if grep -Eq 'example.org/(local-kit|unselected|gone)\.git' "$tmp/git-calls"; then
+    echo "Unexpected Git request for an unselected overlay" >&2
+    exit 1
+fi
 grep -q '"local-kit"' "$tmp/only/registry.json"
 # "gone" stays unavailable, "gentoo" uses its second URL, and local-kit
 # comes from the custom file. A repeat exercises incremental history fetch.

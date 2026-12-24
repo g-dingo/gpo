@@ -142,6 +142,11 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("synced via this", page)
         listed = fetch("/overlays?status=listed&source=layman")[0]
         self.assertIn("Not selected", listed)
+        skipped = fetch("/overlays?repo=unselected")[0]
+        self.assertIn("Sync URL 1 · Not checked", skipped)
+        self.assertIn("Feed 1 · Not checked", skipped)
+        self.assertNotIn("View overlay issues", skipped)
+        self.assertIn("No matching issues", fetch("/issues?repo=unselected")[0])
         self.assertIn('name="status" value="listed"', listed)
         self.assertIn('href="/overlays?source=layman&amp;status=indexed"', listed)
         self.assertNotIn("Test master", listed)

@@ -61,9 +61,9 @@ Names cvs_command(const Source& source, const fs::path& stage);
 Registry catalog(const string& xml, const fs::path& custom);
 std::vector<News> read_news(const fs::path& directory, const string& name);
 void read_metadata(const fs::path& repos, Registry& registry);
-Task<void> check_sources(Client&, Registry&);
-Task<void> check_feeds(Client&, Registry&);
-Task<void> check_archives(Client&, Registry&);
+Task<void> check_sources(Client&, Registry&, const std::set<string>& names);
+Task<void> check_feeds(Client&, Registry&, const std::set<string>& names);
+Task<void> check_archives(Client&, Registry&, const std::set<string>& names);
 Task<void> last_change(Client&, const string&, Overlay&);
 Task<Status> update_history(Client&, const string& name, Overlay&);
 } // namespace gpo::syncer
