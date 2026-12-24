@@ -211,6 +211,20 @@ void diagnostics() {
           "distinct listed reasons");
     check(list.contains("✅") && list.contains("https://example.org/feed"), "working feed link");
     check(!list.contains("password"), "redacted rejected source");
+    auto& linked = report.repos["linked"];
+    linked.definition = "<repo><feed>https://example.org?q=@dev&amp;page=2#news</feed></repo>";
+    linked.feeds.push_back({"https://example.org?q=@dev&page=2#news", {}, true});
+    linked.sources.push_back({"git", "https://example.org/repo?ref=main#head", {}});
+    auto page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains(R"(href="https://example.org?q=@dev&amp;page=2#news")") &&
+          page.contains("https://example.org?q=@dev&amp;amp;page=2#news</a>"), "preserve XML URL and link");
+    linked.custom = true;
+    linked.definition = R"({"url":"https://example.org/repo?ref=main#head"})";
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("https://example.org/repo?ref=main#head</a>"), "preserve JSON URL");
+    linked.definition.clear();
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("https://example.org/repo?ref=main#head"), "preserve fallback URL");
 }
 void html() {
     check(escape("\"<&'>") == "&quot;&lt;&amp;&#39;&gt;", "HTML encoding");

@@ -119,11 +119,19 @@ string package_url(const Package& j) {
 }
 constexpr auto new_tab = R"( target="_blank" rel="noopener noreferrer")";
 
+bool has_userinfo(string_view url) {
+    auto scheme = url.find("://");
+    if (scheme == string_view::npos)
+        return false;
+    url.remove_prefix(scheme + 3);
+    return url.substr(0, url.find_first_of("/?#")).contains('@');
+}
+
 string outside(const string& target, const string& label) {
     if ((!target.starts_with("https://") && !target.starts_with("http://") && !target.starts_with("git://") &&
          !target.starts_with("rsync://")) ||
         target.find_first_of("\\\r\n\t ") != string::npos ||
-        target.substr(0, target.find('/', target.find("://") + 3)).contains('@'))
+        has_userinfo(target))
         return "";
     return "<a class=\"out\" href=\"" + escape(target) + "\"" + new_tab + ">" + escape(label) +
            icon("external") + "</a>";
@@ -913,14 +921,8 @@ string source_line(const Source& source) {
     // Sources that are unsuitable for checkout (including SSH) are still useful to readers.
     // Avoid publishing passwords from rejected URLs and CVS roots.
     auto url = source.url;
-    if (auto suffix = url.find_first_of("?#"); suffix != string::npos)
-        url.replace(suffix, string::npos, "[redacted]");
-    if (auto at = url.find('@'); at != string::npos) {
-        auto scheme = url.find("://");
-        auto user = scheme != string::npos ? scheme + 3 : url.starts_with(":pserver:") ? 9 : 0;
-        if (url.find(':', user) < at || url.starts_with("https://") || url.starts_with("http://"))
-            url.replace(user, at - user, "[redacted]");
-    }
+    if (has_userinfo(url) || (url.starts_with(":pserver:") && url.find(':', 9) < url.find('@')))
+        url = "[redacted URL]";
     string xml = "<source type=\"" + escape(source.type) + "\"";
     if (!source.module.empty())
         xml += " module=\"" + escape(source.module) + "\"";
@@ -992,9 +994,12 @@ string definition_html(const Overlay& overlay, bool failed) {
                  key == "url_homepage" || key == "homepage") {
             if (key == "url_homepage" || key == "homepage")
                 address = overlay.homepage;
-            if (address.find_first_of("?#") != string::npos ||
-                (address.contains("://") &&
-                 address.substr(0, address.find('/', address.find("://") + 3)).contains('@')))
+            // Link the parsed URL but keep the original escaping for display and Copy.
+            else if (!json && key == "source" && source)
+                address = overlay.sources[source - 1].url;
+            else if (!json && key == "feed" && feed)
+                address = overlay.feeds[feed - 1].url;
+            if (has_userinfo(address))
                 label = "[redacted URL]";
             else if (!outside(address, address).empty())
                 label = "<a href=\"" + escape(address) + "\"" + new_tab + ">" + label + "</a>";
