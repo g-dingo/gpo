@@ -314,7 +314,11 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
 
     def test_package_icons(self):
-        self.assertIn('class="tile editor" aria-hidden="true"', fetch("/")[0])
+        for path in ("/", "/browse"):
+            page, headers = fetch(path)
+            self.assertIn('class="tile editor" aria-hidden="true"', page)
+            policy = headers["Content-Security-Policy"]
+            self.assertIn("font-src 'self'", [rule.strip() for rule in policy.split(";")])
         self.assertIn('url("/icons.woff2")', fetch("/style.css")[0])
         with urlopen(BASE + "/icons.woff2", timeout=15) as response:
             self.assertEqual(response.headers.get_content_type(), "font/woff2")

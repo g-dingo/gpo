@@ -217,3 +217,7 @@ Replaced package tile SVGs with 30 glyphs from Symbols Nerd Font v3.4.0, subset 
 ### Category directory icons
 
 Categories now reuse the Packages tiles. Verified category glyphs, descriptions and absence of tiles on USE flags in the HTTP suite.
+
+### Browser font loading
+
+Allowed same-origin fonts in the Content Security Policy. Verified visible glyphs on Packages and Categories in headless Firefox and added policy checks to the HTTP suite.

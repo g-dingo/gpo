@@ -72,7 +72,7 @@ static Task<void> respond(Backend& backend, tcp::socket& sock) {
         req.target() == "/issues" || req.target() == "/issues/")
         res.set("X-Robots-Tag", "noindex, follow");
     res.set("Content-Security-Policy",
-            "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+            "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; "
             "frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'");
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
