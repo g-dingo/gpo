@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from qa import environment, public, scan
+from qa import cause, environment, public, scan
 from qa_network import DAY, published, update
 from qa_proxy import Proxy, destination, public_address
 
@@ -27,6 +27,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Tests(unittest.TestCase):
+    def test_pkgcheck_causes(self):
+        for check, key in {"MaintainerWithoutProxy": "maintainers", "MissingLicense": "license",
+                           "InvalidRequiredUse": "use", "DeprecatedEapi": "eapi", "UnusedInherits": "eclass",
+                           "InvalidSrcUri": "fetch", "MissingKeywords": "keywords", "DeadUrl": "url",
+                           "MissingUnpackerDep": "deps", "UnknownCheck": "check"}.items():
+            self.assertEqual(cause(check), "qa-" + key, check)
+
+
     def test_policy(self):
         for addr in ("127.0.0.1", "10.0.0.3", "172.20.1.1", "169.254.169.254", "0.0.0.0",
                      "192.168.1.2", "::1", "::ffff:127.0.0.1", "224.1.1.1"):

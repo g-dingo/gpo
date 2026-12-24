@@ -229,3 +229,7 @@ Expanded the shared font to 151 glyphs across 251 category and family mappings. 
 ### Search ranking and versioned atoms
 
 Search uses exact name priority and relevance unless a sort was requested. Added a version field to the index and tested qualified ebuild queries, revisions, filters and provider lookup. Native tests and 35 HTTP tests passed.
+
+### Issue causes by source
+
+Split cause counts by reporting source and added twelve pkgcheck groups. Verified the classifier, native tests and 35 HTTP tests. A separate local fixture placed dev-build/cmake first among 13 matches and returned exactly one hit for media-libs/gst-plugins-base-1.28.10::gentoo.

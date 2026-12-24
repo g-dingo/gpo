@@ -389,7 +389,10 @@ Each refresh runs the ordinary pkgcheck checks against each selected checkout,
 including Gentoo, with one worker and a 30-minute timeout per repository.
 It uses the synced Gentoo tree as the master. The report retains all severities
 and marks incomplete scans. Issue filters accept `source=pkgcheck`,
-`source=pkgcraft` and `source=internal`. Publication still follows a successful
+`source=pkgcraft` and `source=internal`. Causes are counted per source.
+Selecting a cause sets both filters. For example, `source=pkgcheck&cause=qa-use`
+shows USE flag findings from pkgcheck. Cause exclusions apply across selected sources.
+Publication still follows a successful
 index update. No commit checks run.
 
 pkgcheck can evaluate ebuild metadata even when the Rust scanner uses cached

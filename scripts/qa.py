@@ -14,10 +14,22 @@ def cause(check):
     name = check.lower()
     for group, words in {
         "url": ("url", "homepage", "redirect", "https"),
-        "manifest": ("manifest", "checksum", "distfile"),
-        "deps": ("depend", "dependency", "blocker", "slot", "atom"),
-        "metadata": ("metadata", "maintainer", "license", "description", "keyword", "useflag"),
-        "style": ("copyright", "whitespace", "indent", "quote", "header"),
+        "manifest": ("manifest", "checksum", "distfile", "digest"),
+        "maintainers": ("maintainer", "proxymaint"),
+        "license": ("license",),
+        "keywords": ("keyword", "unstableonly", "stablerequest", "droppedstable"),
+        "use": ("useflag", "iuse", "requireduse", "useexpand", "usedep", "localuse", "globaluse"),
+        "eapi": ("eapi",),
+        "eclass": ("eclass", "inherit"),
+        "profiles": ("profile", "packagebashrc", "packageuse"),
+        "fetch": ("srcuri", "fetchable", "mirror", "uri", "fetchrestrict"),
+        "patches": ("patch", "unusedfile", "emptyfile", "largedata", "binaryfile"),
+        "language": ("python", "ruby", "perl", "golang", "rust", "cargo"),
+        "deps": ("depend", "blocker", "slot", "atom", "unsolvable", "missingrevision", "unpackerdep"),
+        "metadata": ("metadata", "description", "remoteid", "longdesc", "upstream"),
+        "style": ("copyright", "whitespace", "indent", "quote", "header", "newline", "tab"),
+        "shell": ("bash", "command", "variable", "function", "phase", "shell", "ebuildsyntax"),
+        "repo": ("repo", "category", "symlink", "filename", "emptydir", "pkgdir"),
     }.items():
         if any(word in name for word in words):
             return "qa-" + group

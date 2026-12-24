@@ -169,6 +169,19 @@ void imports() {
     check(fields.find("source") == string::npos, "source not searchable");
 }
 void diagnostics() {
+    Registry grouped;
+    auto& rows = grouped.report.emplace().issues;
+    for (const string source : {"internal", "pkgcraft", "pkgcheck"})
+        rows.push_back(Issue{"example", "invalid", "subject", "", "Message", "Skipped", "",
+                             source == "pkgcheck" ? "qa-eapi" : "eapi", source});
+    const auto groups = render(plan("/issues", "demo"), {}, grouped).body;
+    for (const string origin : {"Internal", "pkgcraft", "pkgcheck"})
+        check(groups.contains(origin + " causes"), "cause group " + origin);
+    check(groups.contains("cause=qa-eapi&amp;source=pkgcheck") &&
+              groups.contains("cause=eapi&amp;source=pkgcraft"), "source-specific cause links");
+    const auto scoped = render(plan("/issues?source=pkgcraft&cause=eapi", "demo"), {}, grouped).body;
+    check(scoped.contains("pkgcraft causes") && !scoped.contains("Internal causes"), "scoped cause counts");
+
     Registry report;
     report.repos["example"].homepage = "https://example.com/overlay";
     auto& issues = report.report.emplace();

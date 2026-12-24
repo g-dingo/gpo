@@ -303,7 +303,7 @@ string chips(const Plan& p) {
         const bool exclude = key.starts_with("exclude_");
         const auto name = exclude ? key.substr(8) : key;
         if (key == "status" || !filter_visible(p, name) ||
-            (!exclude && (key == "kind" || key == "source" || key == "cause" || key == "outcome")))
+            (!exclude && (key == "kind" || key == "source" || key == "outcome")))
             continue;
         const auto text =
             labels.at(name) + " · " + escape(name == "cause" ? param(issue_causes, value, value) : value);
@@ -899,7 +899,18 @@ Reply issues(const Plan& p, const Registry& registry) {
                        {"invalid", "Invalid data"},
                        {"unavailable", "Unavailable"},
                        {"compatibility", "Compatibility"}};
-    std::map<string, int> by_type, by_cause, by_outcome, by_source, by_overlay;
+    std::map<string, int> by_type, by_outcome, by_source, by_overlay;
+    std::map<string, std::map<string, int>> by_cause;
+    auto cause_link = [&](const string& origin, const string& value) {
+        auto args = p.args;
+        args.erase("page");
+        args.erase("cause");
+        args.erase("source");
+        args.emplace("source", origin);
+        if (!value.empty())
+            args.emplace("cause", value);
+        return href(p.path, args);
+    };
     const auto source = param(p.args, "source");
     int total = 0, offset = (p.page - 1) * p.limit;
     string entries;
@@ -937,8 +948,8 @@ Reply issues(const Plan& p, const Registry& registry) {
             ++by_type[type];
         }
         if (type_ok && outcome_ok) {
-            ++by_cause[""];
-            ++by_cause[reason];
+            ++by_cause[issue.source][""];
+            ++by_cause[issue.source][reason];
         }
         if (type_ok && cause_ok) {
             ++by_outcome[""];
@@ -967,34 +978,40 @@ Reply issues(const Plan& p, const Registry& registry) {
             entries += "<details class=\"diagnostic\"><summary>Error log " + icon("down") +
                        "</summary><pre>" + escape(log) + "</pre></details>";
         entries += "</div><div class=\"outcome\"><span class=\"version " + escape(type) + "\">" + label +
-                   "</span><a href=\"" + change(p, "cause", reason) + "\">" + issue_causes.at(reason) +
+                   "</span><a href=\"" + cause_link(issue.source, reason) + "\">" + issue_causes.at(reason) +
                    "</a><small>" + escape(issue.action) + "</small></div></article>";
     }
     s = overlay_sidebar(p, by_overlay) + "<section class=\"catalog\">";
     s += "<div class=\"line issue-totals\"><h2>Issues<span class=\"counter\">" + count(total) +
          "</span></h2><span class=\"legend\">" + count(report.indexed) + " indexed · " +
          count(report.partial) + " partial · " + count(report.skipped) + " skipped</span></div>";
-    auto facet = [&](const string& key, const Params& options, std::map<string, int>& totals, bool exclude) {
+    auto facet = [&](const string& key, const Params& options, std::map<string, int>& totals, bool exclude,
+                     const string& group = "") {
         const auto current = param(p.args, key);
-        const auto& title = labels.at(key);
+        const auto title = group.empty() ? labels.at(key) : issue_sources.at(group) + " causes";
         string bar = "<nav class=\"chips directory-filters filter-group\" aria-label=\"" + title + "\"><b>" +
                      title + "</b>";
         auto add = [&](const string& value, const string& caption) {
-            bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + change(p, key, value) + "\"" +
-                   (current == value ? " aria-current=\"page\"" : "") + ">" + caption + " " +
-                   count(totals[value]) + "</a>" +
-                   (value.empty() || !exclude ? "" : omit_link(p, key, value)) + "</span>";
+            const auto link = group.empty() ? change(p, key, value) : cause_link(group, value);
+            const bool active = current == value && (group.empty() || group == source);
+            bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + link + "\"" +
+                   (active ? " aria-current=\"page\"" : "") + ">" + caption + " " + count(totals[value]) +
+                   "</a>" + (value.empty() || !exclude ? "" : omit_link(p, key, value)) + "</span>";
         };
         add("", "All");
         for (const auto& [value, caption] : options)
-            if ((totals[value] || value == current || key == "kind") &&
+            if ((totals[value] || (value == current && (group.empty() || group == source)) ||
+                 key == "kind") &&
                 !selected(p.args, "exclude_" + key, value))
                 add(value, caption);
         return bar + "</nav>";
     };
     s += maintenance_filters(p) + facet("source", issue_sources, by_source, true) +
-         facet("kind", types, by_type, true) + facet("cause", issue_causes, by_cause, true) +
-         facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
+         facet("kind", types, by_type, true);
+    for (const string group : {"internal", "pkgcheck", "pkgcraft"})
+        if (by_cause.contains(group) || group == source)
+            s += facet("cause", issue_causes, by_cause[group], true, group);
+    s += facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";
     return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section></div>");
