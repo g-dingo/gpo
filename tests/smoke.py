@@ -243,8 +243,8 @@ class IndexTests(unittest.TestCase):
         self.assertIn("Rechtschreibprüfung", flags)
         self.assertNotIn("Check spelling while editing", flags)
         categories = fetch("/browse")[0]
-        self.assertIn('class="tile editor" aria-hidden="true"', categories)
-        self.assertIn('class="tile code" aria-hidden="true"', categories)
+        self.assertIn('class="tile nf-editor" aria-hidden="true"', categories)
+        self.assertIn('class="tile nf-code" aria-hidden="true"', categories)
         self.assertNotIn('class="tile ', fetch("/use")[0])
         self.assertIn("Texteditoren", categories)
         self.assertIn("Editors for documents and source code.", categories)
@@ -316,11 +316,11 @@ class IndexTests(unittest.TestCase):
     def test_package_icons(self):
         for path in ("/", "/browse"):
             page, headers = fetch(path)
-            self.assertIn('class="tile editor" aria-hidden="true"', page)
+            self.assertIn('class="tile nf-editor" aria-hidden="true"', page)
             policy = headers["Content-Security-Policy"]
             self.assertIn("font-src 'self'", [rule.strip() for rule in policy.split(";")])
-        self.assertIn('url("/icons.woff2")', fetch("/style.css")[0])
-        with urlopen(BASE + "/icons.woff2", timeout=15) as response:
+        self.assertIn('url("/icons.woff2?v=2")', fetch("/style.css?v=2")[0])
+        with urlopen(BASE + "/icons.woff2?v=2", timeout=15) as response:
             self.assertEqual(response.headers.get_content_type(), "font/woff2")
             font = response.read()
             self.assertEqual(font[:4], b"wOF2")

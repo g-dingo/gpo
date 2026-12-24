@@ -221,3 +221,7 @@ Categories now reuse the Packages tiles. Verified category glyphs, descriptions 
 ### Browser font loading
 
 Allowed same-origin fonts in the Content Security Policy. Verified visible glyphs on Packages and Categories in headless Firefox and added policy checks to the HTTP suite.
+
+### Overlay category icon coverage
+
+Expanded the shared font to 151 glyphs across 251 category and family mappings. Verified the mapping against CSS and the WOFF2 character map. Reviewed the glyph gallery and both fixture pages in Firefox. Both native tests and 34 HTTP tests passed.

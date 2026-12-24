@@ -230,6 +230,13 @@ void diagnostics() {
     check(page.contains("https://example.org/repo?ref=main#head"), "preserve fallback URL");
 }
 void html() {
+    Data categories;
+    categories.facets["category"] = {{"dev-rust", 1}, {"games-racing", 1}, {"games-custom", 1},
+                                     {"Slicer-CLI", 1}, {"unknown-overlay", 1}};
+    const auto directory = render(plan("/browse", "demo"), categories, {}).body;
+    for (const string glyph : {"rust", "flag-checkered", "gamepad", "medkit", "box"})
+        check(directory.contains("tile nf-" + glyph + "\""), "category icon " + glyph);
+
     check(escape("\"<&'>") == "&quot;&lt;&amp;&#39;&gt;", "HTML encoding");
     auto p = plan("/?q=%3Cimg%3E", "demo");
     auto raw = string(R"({"found":99,"search_time_ms":4,"grouped_hits":[
