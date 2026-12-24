@@ -256,11 +256,11 @@ Task<Reply> Backend::sitemap(const string& path) {
     co_return Reply{200, sitemaps[page], "application/xml; charset=utf-8"};
 }
 
-static void validate_names(const Plan& p, const Registry& registry) {
+static std::expected<void, ClientError> validate_names(const Plan& p, const Registry& registry) {
     for (const auto& [key, value] : p.args) {
         const auto field = key.starts_with("exclude_") ? key.substr(8) : key;
         if (field == "repo" && !registry.repos.empty() && !registry.repos.contains(value))
-            throw ClientError(400, "Unknown overlay: " + value);
+            return std::unexpected(ClientError(400, "Unknown overlay: " + value));
         if (!p.grouped || !registry.report || (!p.category_path.empty() && field == "category"))
             continue;
         const auto& vocabulary = registry.report->filters;
@@ -271,9 +271,10 @@ static void validate_names(const Plan& p, const Registry& registry) {
         if (!std::ranges::binary_search(it->second, name)) {
             const auto label = field == "flag" ? "USE flag" : field == "dep" ? "dependency" :
                                field == "arch" ? "architecture" : field;
-            throw ClientError(400, "Unknown " + label + ": " + name);
+            return std::unexpected(ClientError(400, "Unknown " + label + ": " + name));
         }
     }
+    return {};
 }
 
 static Reply suggestions(const Plan& p, const Registry& registry) {
@@ -306,10 +307,14 @@ Task<Reply> Backend::handle(string target, bool live) {
         if (path == "/sitemap.xml" ||
             (path.starts_with("/sitemap-") && path.ends_with(".xml") && path.find('/', 1) == string::npos))
             co_return co_await sitemap(path);
-        auto p = plan(target, config.collection);
+        auto request = parse_request(target, config.collection);
+        if (!request)
+            co_return error_page(request.error().status, request.error().what(), api, last_indexed_at);
+        auto& p = *request;
         if (p.path == "/api/filters")
             co_return suggestions(p, registry);
-        validate_names(p, registry);
+        if (auto result = validate_names(p, registry); !result)
+            co_return error_page(result.error().status, result.error().what(), api, last_indexed_at);
         p.origin = config.origin;
         if (p.path == "/newest")
             co_return Reply{.status = 301, .body = {}, .location = url("/", p.args)};
@@ -332,7 +337,7 @@ Task<Reply> Backend::handle(string target, bool live) {
             co_await providers(*this, p, data);
         p.indexed_at = stamp;
         if (!p.category_path.empty() && !p.has_query && !data.found)
-            throw ClientError(404, "Category not found.");
+            co_return error_page(404, "Category not found.", api, last_indexed_at);
         co_return render(p, data, registry);
     } catch (const ClientError& e) {
         co_return error_page(e.status, e.what(), api, last_indexed_at);

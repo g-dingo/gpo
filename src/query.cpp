@@ -127,14 +127,14 @@ string access_target(string_view target) {
     return out;
 }
 
-static string decode(string_view in, bool form = true) {
+static std::expected<string, ClientError> decode(string_view in, bool form = true) {
     string out;
     for (size_t i = 0; i < in.size(); ++i) {
         auto c = static_cast<unsigned char>(in[i]);
         if (c == '%') {
             if (i + 2 >= in.size() || !std::isxdigit(static_cast<unsigned char>(in[i + 1])) ||
                 !std::isxdigit(static_cast<unsigned char>(in[i + 2])))
-                throw ClientError(400, "Invalid URL encoding.");
+                return std::unexpected(ClientError(400, "Invalid URL encoding."));
             unsigned int n{};
             std::from_chars(in.data() + i + 1, in.data() + i + 3, n, 16);
             c = static_cast<unsigned char>(n);
@@ -142,11 +142,11 @@ static string decode(string_view in, bool form = true) {
         } else if (form && c == '+')
             c = ' ';
         if (c < 32 || c == 127)
-            throw ClientError(400, "Invalid control character.");
+            return std::unexpected(ClientError(400, "Invalid control character."));
         out += static_cast<char>(c);
     }
     if (!valid_utf8(out))
-        throw ClientError(400, "Invalid UTF-8.");
+        return std::unexpected(ClientError(400, "Invalid UTF-8."));
     return out;
 }
 
@@ -186,7 +186,8 @@ static bool valid_filter(const string& key, const string& value) {
     return component(value);
 }
 
-static void add_filters(Query& args, const string& key, string_view values, size_t& count) {
+static std::expected<void, ClientError> add_filters(Query& args, const string& key, string_view values,
+                                                    size_t& count) {
     const auto name = key.starts_with("exclude_") ? key.substr(8) : key;
     // Accept repeated form controls and comma-separated lists in bookmarked URLs.
     for (;;) {
@@ -198,7 +199,7 @@ static void add_filters(Query& args, const string& key, string_view values, size
             part.remove_suffix(1);
         string value(part);
         if (!valid_filter(name, value))
-            throw ClientError(400, "Invalid filter value.");
+            return std::unexpected(ClientError(400, "Invalid filter value."));
         if (key == "exclude_arch")
             value = architecture(value);
         if (key == "arch" && !selected(args, key, value)) {
@@ -209,13 +210,14 @@ static void add_filters(Query& args, const string& key, string_view values, size
         }
         if (!selected(args, key, value)) {
             if (++count > 48)
-                throw ClientError(400, "Too many filter values.");
+                return std::unexpected(ClientError(400, "Too many filter values."));
             args.emplace(key, value);
         }
         if (comma == string_view::npos)
             break;
         values.remove_prefix(comma + 1);
     }
+    return {};
 }
 
 static string package_filters(const Query& args) {
@@ -260,12 +262,15 @@ static string package_filters(const Query& args) {
     return filters;
 }
 
-Plan plan(string_view target, const string& collection) {
+std::expected<Plan, ClientError> parse_request(string_view target, const string& collection) {
     if (target.empty() || target[0] != '/' || target.size() > 4096)
-        throw ClientError(400, "Invalid request target.");
+        return std::unexpected(ClientError(400, "Invalid request target."));
     Plan p;
     auto split = target.find('?');
-    p.path = decode(target.substr(0, split), false);
+    auto path = decode(target.substr(0, split), false);
+    if (!path)
+        return std::unexpected(path.error());
+    p.path = std::move(*path);
     p.has_query = split != string_view::npos;
     if (p.path.size() > 1 && p.path.back() == '/')
         p.path.pop_back();
@@ -278,13 +283,20 @@ Plan plan(string_view target, const string& collection) {
         auto pair = query.substr(0, sep);
         auto eq = pair.find('=');
         if (eq != string_view::npos) {
-            auto k = decode(pair.substr(0, eq)), v = decode(pair.substr(eq + 1));
+            auto key = decode(pair.substr(0, eq)), value = decode(pair.substr(eq + 1));
+            if (!key)
+                return std::unexpected(key.error());
+            if (!value)
+                return std::unexpected(value.error());
+            auto& k = *key;
+            auto& v = *value;
             if (v.size() > 300)
-                throw ClientError(400, "Search parameter is too long.");
+                return std::unexpected(ClientError(400, "Search parameter is too long."));
             if (v.empty()) {
                 p.empty_filter |= filter_key(k);
             } else if (filter_key(k)) {
-                add_filters(p.args, k, v, filter_count);
+                if (auto result = add_filters(p.args, k, v, filter_count); !result)
+                    return std::unexpected(result.error());
             } else {
                 p.args.erase(k);
                 p.args.emplace(k, v);
@@ -306,7 +318,7 @@ Plan plan(string_view target, const string& collection) {
         // controls. Redirect to a bookmarkable URL so reloading is idempotent.
         const string arch = param(p.args, "cycle_arch");
         if (!valid_filter("arch", arch) || architecture(arch) != arch)
-            throw ClientError(400, "Invalid architecture.");
+            return std::unexpected(ClientError(400, "Invalid architecture."));
         const bool excluded = selected(p.args, "exclude_arch", arch);
         const bool testing = selected(p.args, "arch", "~" + arch);
         const bool stable = selected(p.args, "arch", arch);
@@ -317,7 +329,7 @@ Plan plan(string_view target, const string& collection) {
         });
         if (!excluded) {
             if (filter_count >= 48 && !testing && !stable && !disabled)
-                throw ClientError(400, "Too many filter values.");
+                return std::unexpected(ClientError(400, "Too many filter values."));
             p.args.emplace(disabled ? "exclude_arch" : "arch", disabled || testing ? arch
                                                                : stable            ? "-" + arch
                                                                                    : "~" + arch);
@@ -348,7 +360,7 @@ Plan plan(string_view target, const string& collection) {
     if (p.path.starts_with("/ebuild/")) {
         auto id = p.path.substr(8);
         if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != string::npos)
-            throw ClientError(404, "Ebuild not found.");
+            return std::unexpected(ClientError(404, "Ebuild not found."));
         p.source = true;
         p.target = base + "/documents/" + id;
         return p;
@@ -356,24 +368,24 @@ Plan plan(string_view target, const string& collection) {
     if (auto page = param(p.args, "page"); !page.empty()) {
         auto [end, ec] = std::from_chars(page.data(), page.data() + page.size(), p.page);
         if (ec != std::errc{} || end != page.data() + page.size() || p.page < 1 || p.page > 100000)
-            throw ClientError(400, "Invalid page.");
+            return std::unexpected(ClientError(400, "Invalid page."));
     }
     if (p.path == "/issues" || p.path == "/overlays") {
         for (const auto& [key, value] : p.args)
             if ((key == "source" || key == "exclude_source") &&
                 !(p.path == "/issues" ? issue_sources.contains(value)
                                       : value == "custom" || value == "layman"))
-                throw ClientError(400, "Invalid source.");
+                return std::unexpected(ClientError(400, "Invalid source."));
     }
     if (p.path == "/news" || p.path == "/glsa" || p.path == "/issues") {
         if (p.path == "/issues") {
             auto k = param(p.args, "kind");
             if (!k.empty() && !valid_filter("kind", k))
-                throw ClientError(400, "Invalid issue type.");
+                return std::unexpected(ClientError(400, "Invalid issue type."));
             if (p.args.contains("cause") && !issue_causes.contains(param(p.args, "cause")))
-                throw ClientError(400, "Invalid issue cause.");
+                return std::unexpected(ClientError(400, "Invalid issue cause."));
             if (p.args.contains("outcome") && !issue_outcomes.contains(param(p.args, "outcome")))
-                throw ClientError(400, "Invalid issue outcome.");
+                return std::unexpected(ClientError(400, "Invalid issue outcome."));
         }
         p.directory = p.path.substr(1);
         p.limit = 25;
@@ -386,12 +398,12 @@ Plan plan(string_view target, const string& collection) {
     else if (p.path == "/overlays") {
         auto status = param(p.args, "status");
         if (!status.empty() && status != "listed" && status != "indexed")
-            throw ClientError(400, "Invalid overlay status.");
+            return std::unexpected(ClientError(400, "Invalid overlay status."));
         p.directory = "repo";
     } else if (p.path == "/api/package" || (!p.api && valid_atom(p.path.substr(1)))) {
         auto key = p.api ? param(p.args, "atom") : p.path.substr(1);
         if (!valid_atom(key))
-            throw ClientError(400, "Expected category/package.");
+            return std::unexpected(ClientError(400, "Expected category/package."));
         p.detail = true;
         p.args.erase("atom");
         p.args.emplace("atom", key);
@@ -403,7 +415,7 @@ Plan plan(string_view target, const string& collection) {
             p.args.emplace("category", p.path.substr(1));
             p.path = "/";
         } else
-            throw ClientError(404, "Page not found.");
+            return std::unexpected(ClientError(404, "Page not found."));
     }
     string q = param(p.args, "q", "*");
     Params ts{{"q", q},
@@ -474,7 +486,7 @@ Plan plan(string_view target, const string& collection) {
         else if (sort == "relevance")
             ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
         else
-            throw ClientError(400, "Unknown sort order.");
+            return std::unexpected(ClientError(400, "Unknown sort order."));
     }
     p.target = url(base + "/documents/search", Query(ts.begin(), ts.end()));
     return p;

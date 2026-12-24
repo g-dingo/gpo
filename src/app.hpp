@@ -1,4 +1,5 @@
 #pragma once
+#include <expected>
 #include "catalog.hpp"
 #include <cstdint>
 #include <stdexcept>
@@ -99,7 +100,7 @@ Names sitemap_pages(const string& origin, string_view exported);
 string access_target(string_view);
 string url(const string& path, const Query&);
 string escape(string_view);
-Plan plan(string_view target, const string& collection);
+std::expected<Plan, ClientError> parse_request(string_view target, const string& collection);
 Data normalize(const Plan&, string_view raw);
 string api_json(const Plan&, const Data&);
 string json_error(const string&);

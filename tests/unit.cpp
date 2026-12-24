@@ -31,6 +31,9 @@ void logging() {
     check(access_target("https://user:password@host/") == "[invalid target]", "absolute URLs excluded");
     check(access_target("/" + string(5000, 'a')).size() < 1100, "bounded access log target");
 }
+Plan plan(string_view target, const string& collection) {
+    return parse_request(target, collection).value();
+}
 void routes() {
     auto p = plan("/?q=c%2B%2B+tools&flag=gtk%2B&repo=guru&arch=arm64&page=2", "demo");
     check(p.grouped && p.page == 2, "grouped pagination");

@@ -37,15 +37,14 @@ struct GroupGuard {
 Task<void> drain(asio::readable_pipe& pipe, std::function<void(string_view)> consume) {
     std::array<char, 32768> buf;
     for (;;) {
-        try {
-            auto n = co_await pipe.async_read_some(asio::buffer(buf), corral::asio_awaitable);
-            if (consume)
-                consume(string_view(buf.data(), n));
-        } catch (const boost::system::system_error& e) {
-            if (e.code() == asio::error::eof)
-                co_return;
-            throw;
-        }
+        auto [ec, n] =
+            co_await pipe.async_read_some(asio::buffer(buf), corral::asio_nothrow_awaitable);
+        if (ec == asio::error::eof)
+            co_return;
+        if (ec)
+            throw boost::system::system_error(ec);
+        if (consume)
+            consume(string_view(buf.data(), n));
     }
 }
 

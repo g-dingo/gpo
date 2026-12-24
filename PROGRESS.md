@@ -163,3 +163,7 @@ Added per-diagnostic attribution and path-specific source filters. App checks su
 ### 2026-12-24 — #7 offline pkgcheck
 
 Compose runs pkgcheck 0.10.49 without networking after the parser. The first CLI test picked up default Gentoo profiles and reported dev-libs/ink missing. An isolated pkgcore config bound to the fixture Gentoo tree removed the spurious finding. The final fixture run retained 16 findings and one incomplete-scan warning alongside seven existing diagnostics. All 31 HTTP tests passed including the pkgcheck source filter. Compose argument tests, refresh script tests and Compose validation passed. Docker image builds and a full-scale scan remain untested. Network work remains open.
+
+### 2026-12-24 — Routine C++ results
+
+Moved path decoding, filter parsing, request planning and vocabulary validation to std::expected. Switched subprocess pipes to Corral's asio_nothrow_awaitable for normal EOF. CTest and the 31 HTTP tests passed with offline pkgcheck enabled.
