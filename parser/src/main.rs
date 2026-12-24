@@ -1,6 +1,7 @@
 //! Emit one JSON document per (repository, category, package, version).
 //! The scanner has no connection to Typesense or to the HTTP server.
 mod checkout;
+mod descriptions;
 mod report;
 use checkout::LEGACY;
 use gpo_scan::history::History;
@@ -54,12 +55,6 @@ fn metadata(repo: &EbuildRepo, cpv: &Cpv, generate: bool) -> Result<Value> {
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    let mut hints = BTreeMap::new();
-    for flag in &flags {
-        if let Some(desc) = pkg.metadata().local_use().get(*flag) {
-            hints.insert(*flag, desc.as_str());
-        }
-    }
     let deps = pkg
         .dependencies([])
         .into_iter_flatten()
@@ -84,7 +79,7 @@ fn metadata(repo: &EbuildRepo, cpv: &Cpv, generate: bool) -> Result<Value> {
         "license": pkg.license().to_string(), "eapi": pkg.eapi().to_string(),
         "slot": pkg.fullslot().to_string(), "masked": pkg.masked(), "live": pkg.live(),
         "keywords": keywords, "flags": flags, "iuse": iuse,
-        "flag_help": hints, "required_use": pkg.required_use().to_string(),
+        "required_use": pkg.required_use().to_string(),
         "deps": deps, "expressions": expressions,
     }))
 }
@@ -703,7 +698,10 @@ impl ScanContext<'_> {
         report: &mut Report,
         mut out: impl Write,
     ) -> Result<()> {
+        let mut votes = descriptions::Votes::default();
         for (overlay, timeline) in overlays.into_iter().zip(timelines) {
+            let mut docs = BTreeMap::new();
+            votes.categories(&overlay.root, &overlay.cpvs);
             let name = &overlay.name;
             let dated_start = report.dated;
             let mut undated = Vec::new();
@@ -758,6 +756,11 @@ impl ScanContext<'_> {
                         undated.push(cpv.relpath().to_string());
                     }
                     let atom = cpv.cpn().to_string();
+                    docs.entry(atom.clone())
+                        .or_insert_with(|| {
+                            descriptions::Metadata::load(&overlay.root, &atom, &mut votes)
+                        })
+                        .apply(cpv, &mut row);
                     let id = blake3::hash(format!("{cpv}::{name}").as_bytes()).to_hex();
                     let (first_seen, last_updated) = self.package_dates[atom.as_str()];
                     let mut base = json!({
@@ -792,6 +795,7 @@ impl ScanContext<'_> {
                 report.partial - partial_start
             );
         }
+        report.descriptions = votes.winners();
         Ok(())
     }
 }

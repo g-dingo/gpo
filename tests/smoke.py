@@ -226,6 +226,21 @@ class IndexTests(unittest.TestCase):
         self.assertIn('href="/app-editors/quill"', body)
         self.assertNotIn('href="/app-editors/archive"', body)
 
+    def test_localized_metadata(self):
+        page = fetch("/app-editors/quill")[0]
+        self.assertIn("Edit text with dev-libs/ink.", page)
+        self.assertIn("Text bearbeiten.", page)
+        self.assertIn("mailto:editor%40example.org", page)
+        self.assertIn("Check spelling while editing", page)
+        self.assertEqual(page.count("Test Editor"), 1)
+        flags = fetch("/use")[0]
+        self.assertIn("Enable spelling support", flags)
+        self.assertIn("Rechtschreibprüfung", flags)
+        self.assertNotIn("Check spelling while editing", flags)
+        categories = fetch("/browse")[0]
+        self.assertIn("Texteditoren", categories)
+        self.assertIn("Editors for documents and source code.", categories)
+
     def test_exact_names(self):
         self.assertEqual(api("/api/filters?field=flag&q=spe"), ["spell"])
         self.assertIn("dev-libs/ink", api("/api/filters?field=dep&q=ink"))

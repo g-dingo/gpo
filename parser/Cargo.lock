@@ -1743,6 +1743,7 @@ dependencies = [
  "pkgcraft",
  "rayon",
  "regex",
+ "roxmltree",
  "serde",
  "serde_json",
  "tempfile",

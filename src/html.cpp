@@ -991,6 +991,22 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
     return row + "</div></details>";
 }
 
+string localized(const Params& texts, const string& english = {}) {
+    if (texts.empty() && english.empty())
+        return {};
+    string first = !english.empty() || texts.contains("en") ? "en" : texts.begin()->first;
+    string result = "<p lang=\"" + escape(first) + "\">" + (first == "en" ? "" : "[" + escape(first) + "] ") +
+                    escape(english.empty() ? texts.at(first) : english) + "</p>";
+    string more;
+    for (const auto& [language, text] : texts) {
+        if (language != first)
+            more += "<p lang=\"" + escape(language) + "\"><b>" + escape(language) + "</b> · " + escape(text) + "</p>";
+    }
+    if (!more.empty())
+        result += "<details><summary>Translations</summary>" + more + "</details>";
+    return result;
+}
+
 Reply directory(const Plan& p, const Data& data, const Registry& registry) {
     const bool overlays = p.directory == "repo", flags = p.directory == "flags";
     string title = overlays ? "Overlays" : flags ? "USE flags" : "Categories";
@@ -1002,6 +1018,13 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
             values[f.value] = f.count;
     const auto& entries = registry.repos;
     const auto& descriptions = registry.flags;
+    const auto translations = [&](const string& name) -> const Params& {
+        static const Params empty;
+        const auto id = key + ":" + name;
+        if (registry.report && registry.report->descriptions.contains(id))
+            return registry.report->descriptions.at(id);
+        return empty;
+    };
     int indexed = 0, listed = 0;
     if (overlays)
         for (auto& [k, v] : entries)
@@ -1011,9 +1034,10 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
     auto description = [&](const string& name) -> string {
         if (overlays && entries.contains(name))
             return entries.at(name).description;
-        if (flags && descriptions.contains(name))
-            return descriptions.at(name);
-        return "";
+        string words = flags ? param(descriptions, name) : "";
+        for (const auto& [_, text] : translations(name))
+            words += " " + text;
+        return words;
     };
     const auto status = param(p.args, "status");
     int customCount = 0, laymanCount = 0;
@@ -1074,9 +1098,7 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         }
         s += "<div class=\"entry\"><div><a href=\"" +
              (flags ? href("/", {{key, name}}) : category_url(name)) + "\">" + escape(name) + "</a>";
-        auto desc = description(name);
-        if (!desc.empty())
-            s += "<p>" + escape(desc) + "</p>";
+        s += localized(translations(name), flags ? param(descriptions, name) : "");
         s += "</div><small>" + count(n) + "</small></div>";
     }
     if (start >= int(keys.size()))
@@ -1117,6 +1139,14 @@ string version(const Package& item, const Registry& registry) {
     if (partial)
         out += "<a class=\"warning\" href=\"" + href("/issues", {{"repo", repo}}) + "\">Partial metadata</a>";
     out += "</div><dl>";
+    if (!item.longdescriptions.empty())
+        out += metadata("Description", localized(item.longdescriptions));
+    for (const auto& person : item.maintainers) {
+        string contact = escape(person.name);
+        if (!person.email.empty())
+            contact += " <a href=\"mailto:" + encode(person.email) + "\">" + escape(person.email) + "</a>";
+        out += metadata("Maintainer", contact);
+    }
     string archs, flags, links;
     for (auto& v : item.keywords) {
         auto kw = v;

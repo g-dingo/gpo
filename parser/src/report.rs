@@ -41,6 +41,7 @@ pub struct Report {
     pub skipped: usize,
     pub dated: usize,
     pub empty_repos: Vec<String>,
+    pub descriptions: BTreeMap<String, BTreeMap<String, String>>,
     pub filters: BTreeMap<&'static str, BTreeSet<String>>,
 }
 

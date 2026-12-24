@@ -14,7 +14,8 @@ struct Package {
     int alpha = 0, rank = 0;
     int64_t added = 0, updated = 0, first_seen = 0, last_updated = 0;
     Names keywords, iuse, deps, arch, flags, homepage;
-    Params expressions, flag_help;
+    Params expressions, flag_help, longdescriptions;
+    std::vector<Owner> maintainers;
     std::optional<int> ebuilds;
     std::optional<string> source;
 };
