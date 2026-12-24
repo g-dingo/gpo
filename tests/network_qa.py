@@ -61,6 +61,11 @@ class Tests(unittest.TestCase):
             root = work / "repos/gentoo"
             shutil.copytree(ROOT / "fixtures/gentoo", root)
             (root / "app-editors/quill/Manifest").touch()
+            # This role crashed pkgcheck 0.10.49 with the newer pkgcore schema.
+            metadata = root / "app-editors/quill/metadata.xml"
+            metadata.write_text(metadata.read_text().replace(
+                '<maintainer type="person">', '<maintainer type="person" proxied="maintainer-and-proxy">'
+            ).replace("editor@example.org", "editor@gentoo.org"))
             env = environment(work / "config", root)
             package = root / "dev-libs/ink"
             base = f"http://127.0.0.1:{server.server_port}"
@@ -78,6 +83,7 @@ class Tests(unittest.TestCase):
             snapshot.write_text("".join(json.dumps(row) + "\n" for row in rows))
             ordinary = list(scan(root, "gentoo", env))
             self.assertFalse(any(i["cause"] == "qa-scan" for i in ordinary))
+            self.assertTrue(any(i["message"].startswith("ProxyWithoutProxied:") for i in ordinary))
             subjects = {issue["subject"] for issue in ordinary}
             self.assertTrue({"dev-libs/ink-1", "dev-libs/ink-2", "dev-libs/ink-9999"} <= subjects)
             self.assertFalse(server.urls)

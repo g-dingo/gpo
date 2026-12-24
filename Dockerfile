@@ -79,7 +79,7 @@ RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     --mount=type=cache,target=/var/cache/binpkgs,sharing=locked \
     --mount=type=cache,target=/var/cache/distfiles,sharing=locked \
     emerge --getbinpkg --jobs=2 --noreplace dev-vcs/git dev-vcs/mercurial dev-vcs/cvs net-misc/rsync dev-libs/openssl \
-    && virtualenv /opt/qa && /opt/qa/bin/pip install --no-cache-dir 'pkgcheck[network]==0.10.49' \
+    && virtualenv /opt/qa && /opt/qa/bin/pip install --no-cache-dir 'pkgcheck[network]==0.10.50' \
     && rm -rf /usr/libexec/gcc /usr/include /usr/share/doc /usr/share/man /usr/share/info \
     && useradd --uid 10001 --create-home --shell /sbin/nologin gpo \
     && install -d -o gpo -g gpo /state /output /logs /qa

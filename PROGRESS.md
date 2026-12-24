@@ -193,3 +193,7 @@ Added multiple owner nicknames and verified the edited custom file with --list. 
 ### Limit probes to the requested overlays
 
 Source probes, feed checks and hosting archive lookups use the checkout selection, including Gentoo and requested overlays whose checkout failed. Unselected entries stay listed with unchecked URLs and produce no feed issues. Verified explicit and all selections, both CTests and 31 fixture HTTP tests. A fake downloader verified archive request selection and cache reuse without contacting providers.
+
+### pkgcheck maintainer role compatibility
+
+Reproduced the maintainer-and-proxy KeyError in 0.10.49 with the metadata schema shipped by pkgcore 0.12.51. The same fixture completed under 0.10.50. Updated the Docker pin and checked for the expected ProxyWithoutProxied finding so a schema rejection cannot silently bypass the regression. All three local QA tests passed.
