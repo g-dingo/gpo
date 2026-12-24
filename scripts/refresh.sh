@@ -10,3 +10,5 @@ docker compose run --rm --no-deps sync
 docker compose run --rm --no-deps scan
 docker compose run --rm --no-deps index
 docker compose restart web
+docker compose up -d --wait --no-deps qa-proxy
+docker compose run --rm --no-deps qa-net

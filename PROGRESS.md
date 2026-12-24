@@ -175,3 +175,9 @@ Conan libbacktrace/cci.20210118 built libbacktrace.a and both headers. Linked Bo
 ### 2026-12-24 — #40 hardened container stages
 
 Pinned Gentoo hardened amd64 stage3 and Portage digests. The official hardened Packages index lists GCC 16 with hardened, CET, PIE, SSP and sanitize support. Checked the rustup checksum, Dockerfile shell syntax, Compose config, job argument tests and local binary startup probes. The native GCC 15 fixture suite passed 31 HTTP tests with generation enabled and disabled. Docker builds and container smoke tests remain unverified. A daemon build would write outside the checkout.
+
+### 2026-12-24 — #7 post-publication network QA
+
+The separate worker reads the staged package inventory after indexing. It batches exact versions, checks package metadata separately, and writes a persistent volume for the next snapshot. Defaults are 256 packages per refresh and groups of 32. The internal checks network only connects the worker and its egress proxy. The proxy uses checked numeric IPv4 destinations and paces connections per host and address. The tests use no public package URLs.
+
+Three network QA tests passed. Ordinary checks covered 1, 2 and 9999 without requests. Network checks produced six version findings and one metadata finding. Repeats skipped unchanged inputs, HTTP 429 retained old dates, changed input retired old findings, and the proxy rejected loopback HTTP and CONNECT. A separate local integration run rendered a cached issue with its original date and passed 31 HTTP tests. Compose configuration and refresh ordering passed. Sanitized CTest passed both tests outside ptrace. Production-scale throughput, live provider behavior, Docker builds and container networking remain unverified.

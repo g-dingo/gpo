@@ -18,6 +18,8 @@
 !scripts/
 !scripts/job.sh
 !scripts/qa.py
+!scripts/qa_network.py
+!scripts/qa_proxy.py
 parser/target
 !parser/tests/
 !parser/tests/**

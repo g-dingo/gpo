@@ -159,7 +159,7 @@ Generating metadata can execute ebuild and eclass code. Enable it only for repos
 
 ## Manual and daily refresh
 
-Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
+Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. Network QA runs after publication and contributes findings to the next snapshot. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
 
 ```sh
 GPO_REPOS=all GPO_GENERATE=0 GPO_RSYNC=1 sh scripts/refresh.sh
@@ -173,7 +173,7 @@ For an optional daily refresh at 03:00 in the host's local time, add this entry 
 
 No schedule is enabled by default. On Linux hosts with `flock` the script rejects overlapping manual and scheduled runs. On other hosts run a single publisher at a time. This setup keeps Docker control on the host and requires no Docker socket mount.
 
-Compose `annotations` carry metadata. Docker also offers [experimental scheduled jobs](https://docs.docker.com/reference/compose-file/jobs/) in Compose 5.8+ with Engine 29.10+ and the jobs extension enabled. The engine [ignores job dependencies for scheduled runs](https://docs.docker.com/reference/compose-file/workload-spec/#depends_on). Scheduling the existing script preserves ordering and isolation for all three stages.
+Compose `annotations` carry metadata. Docker also offers [experimental scheduled jobs](https://docs.docker.com/reference/compose-file/jobs/) in Compose 5.8+ with Engine 29.10+ and the jobs extension enabled. The engine [ignores job dependencies for scheduled runs](https://docs.docker.com/reference/compose-file/workload-spec/#depends_on). Scheduling the existing script preserves ordering and isolation for the refresh stages.
 
 ## Package and ebuild dates
 
@@ -200,7 +200,7 @@ If an upstream is unreachable, the scanner can still use previously recorded dat
 
 ## Public scan report
 
-[Issues](http://127.0.0.1:8080/issues) shows the most recently published scan. Combine text search and overlay selection with **Issue type**, **Cause** and **Outcome**. Counts reflect the other active filters. Click a cause to focus on it or **−** to hide it. For example, [hide missing caches](http://127.0.0.1:8080/issues?exclude_cause=missing-cache), [show only skipped entries](http://127.0.0.1:8080/issues?outcome=skipped) or [inspect conflicting keywords](http://127.0.0.1:8080/issues?cause=keyword-conflict). The report lists each issue even when the operator log limits repeated messages.
+[Issues](http://127.0.0.1:8080/issues) shows the most recently published scan. Combine text search and overlay selection with **Issue type**, **Source**, **Maintenance**, **Cause** and **Outcome**. Counts reflect the other active filters. Click a cause to focus on it or **−** to hide it. For example, [hide missing caches](http://127.0.0.1:8080/issues?exclude_cause=missing-cache), [show only skipped entries](http://127.0.0.1:8080/issues?outcome=skipped) or [inspect conflicting keywords](http://127.0.0.1:8080/issues?cause=keyword-conflict). The report lists each issue even when the operator log limits repeated messages.
 
 When an ebuild lists different states of one architecture, the scanner records one **Conflicting KEYWORDS** issue for that architecture. It marks the version and preserves its declared states. Repeating an identical keyword is harmless. An ebuild with two conflicting architectures produces two issues.
 
@@ -396,3 +396,28 @@ Typesense uses its upstream image.
 The release build runs CTest, Clippy and Rust tests. The final image runs
 startup probes as the service user. C++ exception traces go to stderr with
 throw-site frames where supported and a labeled catch-site fallback.
+
+### Network package QA
+
+By default, after publication the separate `qa-net` worker checks up to
+`GPO_QA_BATCH=256` packages per refresh, in groups of at most 32 packages.
+Each group targets every exact version including live versions for homepage,
+source and PyPI attestation checks. Package metadata URLs use a separate pass.
+The worker stops starting groups after ten minutes. Each of the two commands
+in a group can run for up to three minutes. The initial scan may take many
+refreshes. Set `GPO_PKGCHECK_NET=0` to skip this step and hide cached network
+findings. `GPO_PKGCHECK=0` disables both QA passes.
+
+The worker has read-only checkouts and snapshots, a separate cache volume,
+and an internal network shared with a forwarding proxy. The proxy accepts
+HTTP on port 80 and HTTPS tunnels on 443 to public IPv4 addresses. It spaces
+connections to each host and IP by at least a second. No proxy port is
+published. URLs requiring private networks, IPv6-only service or nonstandard
+ports may be unreachable. The worker has no search API key.
+
+The next regular scan imports cached results only when the package's versions,
+ebuild sources, homepages and metadata.xml still match. Changes enqueue fresh
+checks. Successful checks expire after 30 days. Transient errors retain the
+previous findings and their check dates for matching inputs. Failed attempts
+become eligible after a day. HTTP 429 stops further groups in the current pass.
+The report does not imply that every remote URL has been checked.

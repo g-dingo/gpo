@@ -14,7 +14,14 @@ services:
       GPO_KEEP_GOING: "1"
       GPO_REPOS: "gentoo gone"
       GPO_XML: /fixtures/repositories.xml
-  scan:
+  qa-net:
     environment:
+      GPO_PKGCHECK_NET: "0"
+  scan:
+    volumes:
+      - ./fixtures:/fixtures:ro
+      - ./tests/network_qa.py:/tests/network_qa.py:ro
+    environment:
+      GPO_PKGCHECK_NET: "0"
       GPO_GENERATE: ${GPO_TEST_GENERATE:-0}
       GPO_KEEP_GOING: "1"

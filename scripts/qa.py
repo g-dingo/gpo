@@ -93,9 +93,9 @@ inherit-only = true
                 LANG="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
 
 
-def scan(root, repo, env, timeout=1800):
+def scan(root, repo, env, timeout=1800, extra=()):
     command = ["pkgcheck", "scan", "--config", "false", "--repo", str(root),
-               "-j1", "-t2", "-R", "JsonReporter"]
+               "-j1", "-t2", "-R", "JsonReporter", *extra]
     # Bound process lifetime including worker children. Keep raw stderr private.
     with tempfile.TemporaryFile() as output:
         with subprocess.Popen(command, env=env, stdout=output, start_new_session=True) as process:
@@ -127,6 +127,9 @@ def main(state, output):
                 report["issues"].append(failure(name))
                 continue
             report["issues"].extend(scan(root, name, env))
+    if os.environ.get("GPO_PKGCHECK_NET") == "1":
+        from qa_network import published
+        report["issues"].extend(published(state, output, Path(os.environ.get("GPO_QA_CACHE", "/qa/network.json"))))
     staged = path.with_suffix(".qa.tmp")
     with staged.open("w", encoding="utf-8") as stream:
         json.dump(report, stream, separators=(",", ":"))

@@ -62,6 +62,15 @@ echo '{"ok":true}'
     assert invoke(tmp, defaults["sync"]) == [*base, "gentoo", "guru"]
     assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto", *qa]
     assert "GPO_REPOS" not in defaults["scan"]["environment"]
+    assert defaults["scan"]["network_mode"] == "none"
+    net = defaults["qa-net"]
+    assert set(net["networks"]) == {"checks"}
+    assert "TYPESENSE_API_KEY" not in net["environment"]
+    assert "qa-net" not in defaults["web"]["depends_on"]
+    assert not defaults["qa-proxy"].get("ports")
+    assert not defaults["qa-proxy"].get("volumes")
+    assert all(v.get("read_only") for v in net["volumes"] if v["target"] != "/qa")
+    assert invoke(tmp, net, GPO_PKGCHECK_NET="0") == []
     assert invoke(tmp, defaults["sync"], GPO_REPOS="all", GPO_RSYNC="1",
                   GPO_HISTORY="0") == [*base, "--rsync", "--no-history", "--all"]
 

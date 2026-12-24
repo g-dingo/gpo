@@ -82,9 +82,10 @@ RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     && virtualenv /opt/qa && /opt/qa/bin/pip install --no-cache-dir 'pkgcheck[network]==0.10.49' \
     && rm -rf /usr/libexec/gcc /usr/include /usr/share/doc /usr/share/man /usr/share/info \
     && useradd --uid 10001 --create-home --shell /sbin/nologin gpo \
-    && install -d -o gpo -g gpo /state /output /logs
+    && install -d -o gpo -g gpo /state /output /logs /qa
 ENV PATH="/opt/qa/bin:${PATH}"
-COPY --chmod=755 scripts/qa.py /usr/local/bin/gpo-qa
+COPY --chmod=755 scripts/qa.py scripts/qa_network.py scripts/qa_proxy.py /usr/local/bin/
+RUN ln -s qa.py /usr/local/bin/gpo-qa
 COPY --from=cpp /src/build/gpo /src/build/gpo-sync /usr/local/bin/
 COPY --from=rust /src/target/release/gpo-scan /usr/local/bin/
 COPY --chmod=755 scripts/job.sh /usr/local/bin/gpo-job

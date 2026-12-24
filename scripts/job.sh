@@ -61,8 +61,14 @@ case "${1:-}" in
       auto) set -- "$@" --generate-auto;;
     esac
     qa=$(job_switch GPO_PKGCHECK "${GPO_PKGCHECK:-0}")
+    GPO_PKGCHECK_NET=$(job_switch GPO_PKGCHECK_NET "${GPO_PKGCHECK_NET:-0}")
+    export GPO_PKGCHECK_NET
     gpo-scan "$@"
     if [ "$qa" = 1 ]; then gpo-qa "$state" "$output"; fi;;
+  qa-net)
+    [ "$(job_switch GPO_PKGCHECK "${GPO_PKGCHECK:-0}")" = 1 ] || exit 0
+    [ "$(job_switch GPO_PKGCHECK_NET "${GPO_PKGCHECK_NET:-0}")" = 1 ] || exit 0
+    exec python3 /usr/local/bin/qa_network.py;;
   index)
     url="http://${TYPESENSE_HOST:-127.0.0.1}:${TYPESENSE_PORT:-8108}/health"
     attempts=0
@@ -76,5 +82,5 @@ case "${1:-}" in
     cp "$output/packages.issues.json" "$output/issues.next"
     gpo index "$output/packages.jsonl"
     mv -f "$output/issues.next" "$output/issues.json";;
-  *) echo "usage: gpo-job sync|scan|index" >&2; exit 2;;
+  *) echo "usage: gpo-job sync|scan|index|qa-net" >&2; exit 2;;
 esac

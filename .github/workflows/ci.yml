@@ -52,6 +52,9 @@ jobs:
             echo "::warning::clang-tidy reported diagnostics. See the advisory check log."
           fi
 
+      - name: Check all-version pkgcheck coverage and throttling on loopback
+        run: docker compose run --rm --no-deps -T -e PYTHONPATH=/usr/local/bin scan python3 /tests/network_qa.py
+
       - name: Check Git rewrites, mirrors, sync URLs, feeds and redirects on loopback
         run: docker compose run --rm --no-deps -T -e GPO_FIXTURES=/fixtures sync python3 - < tests/transports.py
 
