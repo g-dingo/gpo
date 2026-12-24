@@ -21,6 +21,7 @@ h2{display:flex;gap:10px;align-items:center;font-size:20px;letter-spacing:-.035e
 h3{font-size:17px}
 small,.legend{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
 code,pre,.tag{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .wrap{width:min(1152px,91%);margin-inline:auto}
 .skip{position:absolute;top:-150px;background:white;padding:10px;z-index:5}
 .skip:focus{top:0}
@@ -180,7 +181,7 @@ dd .out{margin-right:12px}
 .deps summary{color:var(--purple)}
 .actions{border-top:1px solid var(--line);padding-top:16px;margin-top:18px;gap:24px}
 .actions .icon{margin-right:7px}
-pre.panel{padding:20px;overflow:auto;background:#202137;color:#edeafb;font-size:14px}
+pre.panel{padding:20px;overflow:visible;background:#202137;color:#edeafb;font-size:14px}
 footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);background:#fff}
 .foot{justify-content:space-between;gap:12px;flex-wrap:wrap;padding:24px 0;font-size:13px}
 .foot>div{gap:16px;flex-wrap:wrap}
@@ -248,8 +249,8 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 .bulletin .repo{color:var(--muted);font-size:13px;margin-bottom:4px}
 .issue>div:first-child{min-width:0;flex:1}
 .issue .diagnostic summary{display:inline-flex;align-items:center;gap:6px;color:var(--purple);font-size:13px;margin-top:8px;font-weight:550}
-.diagnostic pre{overflow:auto;max-height:18rem;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:8px;font-size:13px;background:#202137;color:#edeafb;margin:8px 0 0}
-.bulletin pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.diagnostic pre{padding:12px;border-radius:8px;font-size:13px;background:#202137;color:#edeafb;margin:8px 0 0}
+.bulletin pre{font-size:14px}
 .bulletin p{margin-bottom:8px}
 @media(max-width:600px){.bulletin{display:block}.bulletin small{display:block;margin-bottom:5px}}
 
@@ -373,7 +374,6 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 .news-filter{display:flex;align-items:center;justify-content:space-between;padding:6px;gap:8px;overflow-wrap:anywhere}
 .columns>.catalog{width:100%;margin:0;min-width:0}
 .bulletin h3{margin:8px 0}
-.bulletin pre{overflow-wrap:anywhere}
 
 .maintenance {display:inline-block;padding:.12rem .45rem;border-radius:.35rem;font:600 .75rem/1.5 system-ui;color:#442600;background:#ffed9c}
 .maintenance.archived {background:#ffc180}
