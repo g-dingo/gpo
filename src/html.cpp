@@ -486,7 +486,7 @@ string sort_menu(const Plan& p) {
             s += "<a href=\"" + change(p, "sort", k) + "\">" + v + "</a>";
     return s + "</div></details>";
 }
-string package_icon(const string& category) {
+string category_icon(const string& category) {
     static const Params tiles{{"dev-python", "python"}, {"dev-java", "java"},      {"dev-ruby", "ruby"},
                               {"dev-php", "php"},       {"dev-vcs", "git"},        {"dev-db", "database"},
                               {"dev", "code"},          {"app-editors", "editor"}, {"app-arch", "archive"},
@@ -575,7 +575,7 @@ string package_row(const Registry& registry, const Package& item, const Names& n
 
     const auto atom = package_url(item);
     string s =
-        "<article class=\"row\">" + package_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
+        "<article class=\"row\">" + category_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
         atom + "\"><span>" + escape(item.category) + "/</span>" + escape(item.name) + "</a>" +
         "<code class=\"version\">" + escape(item.version) + "</code>" +
         (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
@@ -1267,8 +1267,11 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
                              p.args.contains("repo") && keys.size() == 1, p.now);
             continue;
         }
-        s += "<div class=\"entry\"><div><a href=\"" +
-             (flags ? href("/", {{key, name}}) : category_url(name)) + "\">" + escape(name) + "</a>";
+        s += "<div class=\"entry\">";
+        if (!flags)
+            s += category_icon(name);
+        s += "<div class=\"primary\"><a href=\"" + (flags ? href("/", {{key, name}}) : category_url(name)) +
+             "\">" + escape(name) + "</a>";
         s += localized(translations(name), flags ? param(descriptions, name) : "");
         s += "</div><small>" + count(n) + "</small></div>";
     }

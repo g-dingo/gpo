@@ -243,6 +243,9 @@ class IndexTests(unittest.TestCase):
         self.assertIn("Rechtschreibprüfung", flags)
         self.assertNotIn("Check spelling while editing", flags)
         categories = fetch("/browse")[0]
+        self.assertIn('class="tile editor" aria-hidden="true"', categories)
+        self.assertIn('class="tile code" aria-hidden="true"', categories)
+        self.assertNotIn('class="tile ', fetch("/use")[0])
         self.assertIn("Texteditoren", categories)
         self.assertIn("Editors for documents and source code.", categories)
 

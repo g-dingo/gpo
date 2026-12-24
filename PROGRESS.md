@@ -213,3 +213,7 @@ Preserve overlay URL text in definitions, copy output and sync logs. Checkout an
 ### Package category icons
 
 Replaced package tile SVGs with 30 glyphs from Symbols Nerd Font v3.4.0, subset with FontTools and embedded as a 4,264-byte WOFF2. Verified CSS glyph coverage, both native tests and 34 HTTP tests.
+
+### Category directory icons
+
+Categories now reuse the Packages tiles. Verified category glyphs, descriptions and absence of tiles on USE flags in the HTTP suite.

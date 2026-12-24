@@ -177,6 +177,7 @@ details:not([open])>summary .icon:last-child:not(:first-child),.filters details:
 .empty p,.detail>p{margin:8px 0 18px;color:var(--muted)}
 .catalog{margin-top:26px}
 .entry{padding:15px 20px;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+.entry>.tile{align-self:center}
 .entry a:first-child{font-weight:650}
 .filter-link{display:flex;align-items:center;gap:6px;flex:none}
 .filter-link>.chip{flex:1}
