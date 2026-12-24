@@ -49,7 +49,7 @@ string read_file(const fs::path& path);
 void publish(const fs::path& path, const string& data);
 bool component(string_view name);
 bool allowed_url(const string& url, const string& type);
-string browse(const Repository&, const Source&);
+string browse(const Overlay&, const Source&);
 bool full_clone(const fs::path& dir, const string& url);
 Task<void> clone_git(Client&, const fs::path& dir, const string& url);
 Task<bool> refresh_git(Client&, const fs::path& dir, const string& url);
@@ -60,7 +60,7 @@ void read_metadata(const fs::path& repos, Registry& registry);
 Task<void> check_sources(Client&, Registry&);
 Task<void> check_feeds(Client&, Registry&);
 Task<void> check_archives(Client&, Registry&);
-Task<void> last_change(Client&, const string&, Repository&);
-Task<void> update_history(Client&, const string& name, Repository&);
+Task<void> last_change(Client&, const string&, Overlay&);
+Task<void> update_history(Client&, const string& name, Overlay&);
 Task<void> synchronize(Client&);
 } // namespace gpo::syncer

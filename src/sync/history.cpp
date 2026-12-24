@@ -173,7 +173,7 @@ Task<void> hg_history(Client& client, const fs::path& dir, History& history) {
 }
 } // namespace
 
-Task<void> update_history(Client& client, const string& name, Repository& entry) {
+Task<void> update_history(Client& client, const string& name, Overlay& entry) {
     if (entry.transport == "rsync" || entry.transport == "cvs")
         co_return;
     auto base = client.cfg.state / "history", file = base / (name + ".json");

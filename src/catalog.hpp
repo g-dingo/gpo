@@ -27,16 +27,21 @@ struct Feed {
 struct Owner {
     string name, email;
 };
-struct Repository {
+struct OverlayOwner {
+    string name, email, nickname;
+    Names emails;
+};
+struct Overlay {
     string description, homepage;
     bool official = false, custom = false;
     std::vector<Source> sources;
     string repository, transport, source_url, source_module;
     std::vector<Feed> feeds;
-    std::vector<Owner> owners;
+    std::vector<OverlayOwner> owners;
     string definition;
     int64_t last_change = 0;
     bool archived = false;
+    bool derived_https = false;
 };
 struct News {
     string id, date, title, body, repo = "gentoo", lang = "en";
@@ -68,7 +73,7 @@ struct Report {
     std::map<string, Params> descriptions;
 };
 struct Registry {
-    std::map<string, Repository> repos;
+    std::map<string, Overlay> repos;
     Names selected, failed, missing_history;
     Params flags, sync_errors, history_errors;
     bool history = true;

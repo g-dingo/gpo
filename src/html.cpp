@@ -573,14 +573,13 @@ string package_row(const Registry& registry, const Package& item, const Names& n
     }
 
     const auto atom = package_url(item);
-    string s = "<article class=\"row\">" + package_icon(item.category) +
-               "<div class=\"primary\"><h3><a href=\"" + atom + "\"><span>" + escape(item.category) +
-               "/</span>" + escape(item.name) + "</a>" + "<code class=\"version\">" + escape(item.version) +
-               "</code>" + (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
-               (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
-               "</h3><p>" +
-               (item.description.empty() ? "Description unavailable" : escape(item.description)) +
-               "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
+    string s =
+        "<article class=\"row\">" + package_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
+        atom + "\"><span>" + escape(item.category) + "/</span>" + escape(item.name) + "</a>" +
+        "<code class=\"version\">" + escape(item.version) + "</code>" +
+        (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
+        "</h3><p>" + (item.description.empty() ? "Description unavailable" : escape(item.description)) +
+        "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -943,27 +942,114 @@ string check_icon(const string& label, const std::optional<Check>& check) {
            "</span>";
 }
 
-// Keep the text of the registry entry intact for copying. Only link public transports.
-string definition_html(string_view input, bool json) {
+// Annotations are separate nodes. Removing them restores the public definition verbatim.
+string definition_html(const Overlay& overlay, bool failed) {
+    string_view input = overlay.definition;
     string html = "<pre class=\"definition\"><code>";
+    const bool json = overlay.custom;
+    string key, suffix;
+    size_t source = 0, feed = 0;
+    bool marked = false;
+    auto annotate = [&](bool sync) {
+        string label;
+        std::optional<Check> check;
+        if (sync && source < overlay.sources.size()) {
+            const auto& src = overlay.sources[source++];
+            label = "Sync URL " + std::to_string(source);
+            check = src.check;
+            if (!marked && !overlay.source_url.empty() && src.url == overlay.source_url &&
+                src.type == overlay.transport && src.module == overlay.source_module) {
+                marked = true;
+                suffix = "<span data-annotation class=\"synced\">" +
+                         string(failed ? " (← previous checkout)" : " (← synced via this)") + "</span>";
+            }
+        } else if (!sync && feed < overlay.feeds.size()) {
+            const auto& item = overlay.feeds[feed++];
+            label = "Feed " + std::to_string(feed);
+            check = Check{item.ok, item.error};
+        } else
+            return;
+        html += "<span data-annotation>" + check_icon(label, check) + " </span>";
+        if (check && !check->ok)
+            suffix += "<span data-annotation class=\"source-error\"> (" + escape(check->error) + ")</span>";
+    };
+    if (!overlay.sources.empty() && overlay.derived_https) {
+        html += "<span data-annotation>";
+        annotate(true);
+        html += source_line(overlay.sources.front()) + " (derived HTTPS URL)";
+        html += suffix + "\n</span>";
+        suffix.clear();
+    }
+    auto value = [&](string_view text) {
+        const auto start = text.find_first_not_of(" \r\n\t");
+        if (start == string_view::npos)
+            return string(text);
+        const auto end = text.find_last_not_of(" \r\n\t") + 1;
+        string address(text.substr(start, end - start)), label = escape(address);
+        if (key == "email" || key == "emails")
+            label = "<a href=\"mailto:" + encode(address) + "\">" + label + "</a>";
+        else if (key == "url" || key == "source" || key == "feed" || key == "feeds" || key == "url_feed" ||
+                 key == "url_homepage" || key == "homepage") {
+            if (key == "url_homepage" || key == "homepage")
+                address = overlay.homepage;
+            if (address.find_first_of("?#") != string::npos ||
+                (address.contains("://") &&
+                 address.substr(0, address.find('/', address.find("://") + 3)).contains('@')))
+                label = "[redacted URL]";
+            else if (!outside(address, address).empty())
+                label = "<a href=\"" + escape(address) + "\"" + new_tab + ">" + label + "</a>";
+            else if (address.starts_with(":pserver:") &&
+                     address.substr(9, address.find('@') - 9).contains(':'))
+                label = "[redacted URL]";
+        }
+        return string(text.substr(0, start)) + label + string(text.substr(end));
+    };
+    auto finish = [&] {
+        html += suffix;
+        suffix.clear();
+    };
     while (!input.empty()) {
         size_t length = 1;
-        if (input.starts_with("https://") || input.starts_with("http://") || input.starts_with("git://") ||
-            input.starts_with("rsync://")) {
-            length = std::min(input.size(), input.find_first_of(" \"'<>\t\r\n"));
-            const string address(input.substr(0, length));
-            if (address.find_first_of("?#") != string::npos || outside(address, address).empty())
-                html += "[redacted URL]";
-            else
-                html += "<a href=\"" + escape(address) + "\"" + new_tab + ">" + escape(address) + "</a>";
-        } else if ((!json && input.front() == '<') || (json && input.front() == '"')) {
-            auto end = input.find(json ? '"' : '>', 1);
-            auto after = input.find_first_not_of(" \t\r\n", end + 1);
-            if (end != string_view::npos && (!json || (after < input.size() && input[after] == ':'))) {
-                length = end + 1;
-                html += "<span>" + escape(input.substr(0, length)) + "</span>";
-            } else
-                html += escape(input.substr(0, 1));
+        if (json && input.front() == '"') {
+            size_t end = 1;
+            for (; end < input.size() && input[end] != '"'; ++end)
+                if (input[end] == '\\')
+                    ++end;
+            if (end >= input.size()) {
+                html += escape(input);
+                break;
+            }
+            length = end + 1;
+            auto next = input.find_first_not_of(" \t\r\n", length);
+            auto text = input.substr(1, end - 1);
+            if (next < input.size() && input[next] == ':') {
+                key = text;
+                if (key == "url" || key == "url_feed")
+                    annotate(key == "url");
+                html += "<span class=\"syntax\">" + escape(input.substr(0, length)) + "</span>";
+            } else {
+                if (key == "feeds")
+                    annotate(false);
+                html += "&quot;" + value(text) + "&quot;";
+                finish();
+            }
+        } else if (!json && input.front() == '<') {
+            auto end = input.find('>');
+            if (end == string_view::npos) {
+                html += escape(input);
+                break;
+            }
+            length = end + 1;
+            auto tag = input.substr(1, end - 1);
+            key = tag.substr(0, tag.find_first_of(" \t\r\n/"));
+            if (key == "source" || key == "feed")
+                annotate(key == "source");
+            html += "<span class=\"syntax\">" + escape(input.substr(0, length)) + "</span>";
+            if (tag == "/source" || tag == "/feed" || tag.ends_with('/'))
+                finish();
+        } else if (!json) {
+            length = std::min(input.size(), input.find('<'));
+            html += value(input.substr(0, length));
         } else
             html += escape(input.substr(0, 1));
         input.remove_prefix(length);
@@ -971,7 +1057,7 @@ string definition_html(string_view input, bool json) {
     return html + "</code></pre>";
 }
 
-string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n, bool expanded,
+string overlay_row(const Registry& registry, const string& name, const Overlay& repo, int n, bool expanded,
                    int64_t now) {
     const auto listing = n ? Listing{} : listed_only(registry, name);
     const bool failed = contains(registry.failed, name);
@@ -1017,16 +1103,8 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
         row += "<pre>" + escape(listing.log) + "</pre>";
     if (n && failed)
         row += "<p>Sync failed. The index uses a previous checkout.</p>";
-    for (const auto& owner : repo.owners) {
-        if (owner.name.empty() && owner.email.empty())
-            continue;
-        row += "<div>Owner · " + escape(owner.name);
-        if (!owner.email.empty())
-            row += " <a href=\"mailto:" + encode(owner.email) + "\">" + escape(owner.email) + "</a>";
-        row += "</div>";
-    }
     if (!repo.definition.empty())
-        row += definition_html(repo.definition, repo.custom);
+        row += definition_html(repo, failed);
     bool feed_error = false;
     for (const auto& feed : repo.feeds) {
         if (repo.definition.empty()) {
@@ -1036,14 +1114,15 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
         }
         if (!feed.ok) {
             feed_error = true;
-            row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";
+            if (repo.definition.empty())
+                row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";
         }
     }
     if (failed || feed_error || (!n && contains(registry.selected, name)))
         row += "<a href=\"" + href("/issues", {{"repo", name}}) + "\">View overlay issues</a>";
     if (repo.sources.empty())
         row += "<p>No sources listed.</p>";
-    else {
+    else if (repo.definition.empty()) {
         row += "<pre class=\"sources\"><code>";
         bool marked = false;
         for (size_t i = 0; i < repo.sources.size(); ++i) {
@@ -1169,7 +1248,7 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         const auto& name = keys.at(i);
         int n = values.at(name);
         if (overlays) {
-            static const Repository unknown;
+            static const Overlay unknown;
             s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n,
                              p.args.contains("repo") && keys.size() == 1, p.now);
             continue;
@@ -1215,7 +1294,9 @@ string version(const Package& item, const Registry& registry, int64_t now) {
                "\">Conflicting KEYWORDS</a>";
     bool partial = item.partial;
     if (partial)
-        out += "<a class=\"warning\" href=\"" + href("/issues", {{"repo", repo}}) + "\">Partial metadata</a>";
+        out += "<a class=\"warning partial\" href=\"" +
+               href("/issues", {{"repo", repo}, {"q", item.atom + "-" + item.version}}) +
+               "\">Partial metadata</a>";
     out += "</div><dl>";
     if (!item.longdescriptions.empty())
         out += metadata("Description", localized(item.longdescriptions));

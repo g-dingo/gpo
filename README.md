@@ -84,18 +84,24 @@ Gentoo is always included. Include any additional masters that your overlays nee
 
 ### Index overlays outside Layman
 
-Edit `custom-overlays.json` in the project root. It starts as an empty JSON array (`[]`). Replace the example values below with the overlay's `profiles/repo_name` and public clone URL.
+Edit `custom-overlays.json` in the project root. Add one object for each overlay.
+Use its `profiles/repo_name` and one or more public checkout URLs.
 
 ```json
 [
   {
     "name": "my-overlay",
-    "url": "https://github.com/OWNER/REPOSITORY.git"
+    "url_sync": [{"type": "git", "url": "https://github.com/OWNER/REPOSITORY.git"}],
+    "url_homepage": "https://github.com/OWNER/REPOSITORY",
+    "url_feed": "https://github.com/OWNER/REPOSITORY/commits/main.atom",
+    "owners": [{"name": "Maintainer", "nickname": "owner", "emails": ["maintainer@example.org"]}]
   }
 ]
 ```
 
-Use one object per overlay. Expanded overlay entries show the public XML or JSON definition with clickable URLs. Include optional owners as `"owners": [{"name": "Maintainer", "email": "maintainer@example.org"}]`. Either field may be omitted. For multiple sync URLs of the same transport, use `"url_sync": ["https://example.org/one.git", "https://example.org/two.git"]` instead of `url`. The aliases `url_homepage` and `url_feed` accept a single URL. Keep all values public. Add `"feeds": ["https://example.org/commits.atom"]` to list public RSS or Atom URLs. These URLs appear on the website, so omit private tokens and credentials. The optional fields `description` and `homepage` are public. Use a URL without passwords, query strings or fragments. The default type is Git, except that a `rsync://` URL selects rsync. Set `GPO_RSYNC=1` for rsync sources. The following examples show the other formats. Substitute real names and URLs before enabling them.
+Each sync source can specify its own transport and CVS module. The default type is Git, except for rsync URLs. Set `GPO_RSYNC=1` for rsync. Homepage, feed, description and owner details are optional. Homepage URLs require an explicit HTTP or HTTPS scheme. Expanded overlay entries show the public definition with inline checks and linked owner emails. Copy omits the annotations. Keep all values public and omit credentials, query strings and fragments.
+
+For a single source, you can also use the shorter `url` form. The following examples show the other formats. Substitute real names and URLs before enabling them.
 
 ```json
 [
@@ -109,7 +115,7 @@ Use one object per overlay. Expanded overlay entries show the public XML or JSON
 
 Mercurial also accepts `"type": "hg"`. For anonymous CVS pserver the Layman shorthand `anonymous@host:/root/module` uses the last component as the module. Specify `module` separately for a nested path. A CVS root is a checkout address, so supplying `homepage` gives readers a browser link.
 
-Every entry is automatically included alongside `GPO_REPOS`, including the default selection and `all`. You can leave `GPO_REPOS` unchanged. If a custom overlay needs a master other than Gentoo, include that master in `GPO_REPOS` or in the custom file. A duplicate name within the file or a collision with Layman stops the refresh before any checkout changes. The previous index stays available.
+Select custom overlays by name in `GPO_REPOS`, for example `GPO_REPOS="guru my-overlay"`. Include any additional masters too. `GPO_REPOS=all` selects both Layman and custom overlays. Gentoo stays selected automatically. Other unselected overlays remain listed. A duplicate name within the file or a collision with Layman stops the refresh before any checkout changes. The previous index stays available.
 
 **Use trusted overlays for metadata generation.** HTTP, `git://`, anonymous CVS and rsync do not authenticate the content in transit. In automatic mode these checkouts and overlays inheriting their eclasses use cached metadata and static parsing. Force `GPO_GENERATE=0` to keep every overlay in this mode. Explicit `GPO_GENERATE=1` enables execution even for sources using plaintext transports.
 

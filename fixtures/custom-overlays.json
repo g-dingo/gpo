@@ -1,9 +1,9 @@
 [
   {
     "name": "local-kit",
-    "owners": [{"name": "Fixture maintainer"}, {"email": "kit@example.org"}],
-    "url": "https://example.org/local-kit.git",
+    "owners": [{"name": "Fixture maintainer", "nickname": "kit-dev", "emails": ["kit@example.org", "kit2@example.org"]}],
+    "url_sync": [{"type":"git","url":"https://example.org/local-kit.git"}],
     "description": "Test overlay outside Layman",
-    "homepage": "https://example.org/local-kit"
+    "url_homepage": "https://example.org/local-kit"
   }
 ]

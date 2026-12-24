@@ -103,7 +103,7 @@ class IndexTests(unittest.TestCase):
         directory = fetch("/overlays?source=layman")[0]
         self.assertIn("example.org/retired.git", directory)
         self.assertIn("git@example.org:gentoo.git", directory)
-        highlighted = re.findall(r'<span class="synced">(.*?)</span>', directory)
+        highlighted = [line for line in directory.splitlines() if 'class="synced"' in line]
         self.assertEqual(len(highlighted), 1)
         self.assertIn("gentoo.git", highlighted[0])
         self.assertIn("← synced via this", highlighted[0])
@@ -138,7 +138,7 @@ class IndexTests(unittest.TestCase):
         self.assertIn("Unavailable test repository", summary)
         self.assertIn("Failed to sync", summary)
         self.assertIn("Listed only", summary)
-        self.assertIn('<pre class="sources">', page)
+        self.assertIn('<pre class="definition">', page)
         self.assertNotIn("synced via this", page)
         listed = fetch("/overlays?status=listed&source=layman")[0]
         self.assertIn("Not selected", listed)
@@ -154,7 +154,7 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(re.findall("✅|❌|⭕️", summary), ["❌", "✅", "⭕️", "❌"])
         self.assertNotIn("nonfeed", summary)
         self.assertIn("SSH is disabled", indexed)
-        self.assertIn("⭕️", indexed.split('<pre class="sources">')[1].split('</pre>')[0])
+        self.assertIn("⭕️", indexed.split('<pre class="definition">')[1].split('</pre>')[0])
         self.assertIn('href="http://127.0.0.1:9/nonfeed"', indexed)
         issues = fetch("/issues?repo=gentoo&q=feed")[0]
         self.assertIn("Feed unavailable", issues)
@@ -482,7 +482,10 @@ class IndexTests(unittest.TestCase):
         self.assertIn("wrong-name.ebuild", invalid)
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?repo=gentoo")[0])
         self.assertIn("No matching issues", fetch("/issues?q=missing-substring")[0])
-        self.assertIn("Partial metadata", fetch("/app-editors/archive")[0])
+        detail = fetch("/app-editors/archive")[0]
+        self.assertIn("Partial metadata", detail)
+        self.assertIn('href="/issues?q=app-editors%2Farchive-1&amp;repo=local-kit"', detail)
+        self.assertNotIn(">Partial</span>", fetch("/?q=archive")[0])
         entry = api("/api/search?q=archive")["items"][0]
         self.assertTrue(entry["partial"])
         self.assertEqual(entry["description"], "Legacy editor")
@@ -504,6 +507,10 @@ class IndexTests(unittest.TestCase):
         self.assertIn('href="/?repo=local-kit"', custom)
         self.assertIn('Test overlay outside Layman', custom)
         self.assertIn("Fixture maintainer", custom)
+        self.assertIn("kit-dev", custom)
+        self.assertIn("mailto:kit2%40example.org", custom)
+        self.assertNotIn('class="sources"', custom)
+        self.assertIn("← synced via this", custom)
         self.assertIn("mailto:kit%40example.org", custom)
         self.assertIn("&quot;owners&quot;", custom)
         self.assertNotIn('Test master', custom)

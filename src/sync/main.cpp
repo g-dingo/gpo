@@ -142,13 +142,13 @@ Task<void> checkout(Client& client, const Source& s, const fs::path& stage) {
 string identity_of(const Source& s) {
     return write_json(Source{s.type, s.url, s.module});
 }
-void activate(Repository& repo, const Source& s) {
+void activate(Overlay& repo, const Source& s) {
     repo.source_url = s.url;
     repo.transport = s.type;
     repo.source_module = s.module;
     repo.repository = browse(repo, s);
 }
-bool reuse(const fs::path& base, const string& name, Repository& repo) {
+bool reuse(const fs::path& base, const string& name, Overlay& repo) {
     const auto marker = base / "managed" / name;
     if (!fs::is_regular_file(marker) || !valid_tree(base / "repos" / name))
         return false;
@@ -167,7 +167,7 @@ bool reuse(const fs::path& base, const string& name, Repository& repo) {
     return false;
 }
 
-Task<void> sync_one(Client& client, const string& name, Repository& entry) {
+Task<void> sync_one(Client& client, const string& name, Overlay& entry) {
     const auto& base = client.cfg.state;
     auto dest = base / "repos" / name, marker = base / "managed" / name, old = base / "previous" / name;
     if (fs::exists(dest) && !fs::is_regular_file(marker))
@@ -356,8 +356,8 @@ Task<void> synchronize(Client& client) {
     if (!cfg.all && names.empty())
         names.insert("guru");
     names.insert("gentoo");
-    for (const auto& [name, entry] : data.repos)
-        if (cfg.all || entry.custom)
+    if (cfg.all)
+        for (const auto& [name, entry] : data.repos)
             names.insert(name);
     for (const auto& name : names)
         if (!data.repos.contains(name))

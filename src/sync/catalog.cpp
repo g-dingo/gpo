@@ -101,7 +101,7 @@ Names cvs_command(const Source& source, const fs::path& stage) {
                 stage.filename().string(), module);
 }
 
-string browse(const Repository& entry, const Source& s) {
+string browse(const Overlay& entry, const Source& s) {
     if (!s.url.starts_with("https://") && !s.url.starts_with("http://"))
         return entry.homepage;
     constexpr string_view prefix = "https://anongit.gentoo.org/git/";
@@ -121,11 +121,15 @@ string browse(const Repository& entry, const Source& s) {
     return s.url;
 }
 
+struct CustomSource {
+    string type, url, module;
+};
 struct Custom {
     string name, url, description, homepage, type, module;
-    Names feeds, url_sync;
+    Names feeds;
+    std::vector<CustomSource> url_sync;
     string url_homepage, url_feed;
-    std::vector<Owner> owners;
+    std::vector<OverlayOwner> owners;
 };
 
 Registry catalog(const string& xml, const fs::path& custom) {
@@ -171,9 +175,11 @@ Registry catalog(const string& xml, const fs::path& custom) {
             for (const auto& src : entry.sources)
                 if (src.type == "git" && src.url.starts_with(old)) {
                     auto path = src.url.substr(old.size());
-                    if (module_path(path))
+                    if (module_path(path)) {
                         entry.sources.insert(entry.sources.begin(),
                                              Source{"git", "https://anongit.gentoo.org/git/" + path, {}});
+                        entry.derived_https = true;
+                    }
                     break;
                 }
         }
@@ -192,10 +198,9 @@ Registry catalog(const string& xml, const fs::path& custom) {
     for (const auto& raw : extra) {
         auto row = read_json<Custom, true>(raw.str);
         if (!row.url.empty())
-            row.url_sync.insert(row.url_sync.begin(), row.url);
+            row.url_sync.insert(row.url_sync.begin(), CustomSource{row.type, row.url, row.module});
         if (row.url_sync.empty())
             throw runtime_error("Missing custom overlay URL");
-        row.url = row.url_sync.front();
         if (row.homepage.empty())
             row.homepage = row.url_homepage;
         if (!row.url_feed.empty())
@@ -205,11 +210,6 @@ Registry catalog(const string& xml, const fs::path& custom) {
             throw runtime_error("Invalid or reserved custom overlay name");
         if (data.repos.contains(row.name))
             throw runtime_error("Duplicate overlay " + row.name + " in the custom list or Layman");
-        string kind = row.type;
-        if (kind.empty())
-            kind = row.url.starts_with("rsync://") ? "rsync" : "git";
-        if (kind == "hg")
-            kind = "mercurial";
         if (!row.homepage.empty()) {
             auto home = boost::urls::parse_uri(row.homepage);
             if (!home || home->has_userinfo() || home->host().empty() || home->has_query() ||
@@ -224,12 +224,18 @@ Registry catalog(const string& xml, const fs::path& custom) {
             entry.feeds.push_back({feed});
         entry.definition = raw.str;
         entry.owners = std::move(row.owners);
-        for (const auto& url : row.url_sync) {
-            Source source{kind, url, row.module};
+        for (const auto& target : row.url_sync) {
+            const auto& url = target.url;
+            auto kind = target.type;
+            if (kind.empty())
+                kind = url.starts_with("rsync://") ? "rsync" : "git";
+            if (kind == "hg")
+                kind = "mercurial";
+            Source source{kind, url, target.module};
             if (kind == "cvs")
                 cvs_command(source, "checkout");
             else if ((kind != "git" && kind != "rsync" && kind != "mercurial") || !allowed_url(url, kind) ||
-                     !row.module.empty())
+                     !target.module.empty())
                 throw runtime_error("Invalid custom overlay transport or URL for " + row.name);
             entry.sources.push_back(std::move(source));
         }

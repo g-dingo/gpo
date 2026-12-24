@@ -2,26 +2,34 @@
 (() => {
   function enhancePage(root) {
     for (const pre of root.querySelectorAll("pre")) {
+      const block = document.createElement("div");
+      block.className = "code-block";
+      pre.replaceWith(block);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "copy-code";
       button.textContent = "Copy";
       button.setAttribute("aria-live", "polite");
       button.addEventListener("click", async () => {
+        const source = pre.cloneNode(true);
+        source.querySelectorAll("[data-annotation]").forEach(node => node.remove());
+        const text = source.textContent;
         try {
-          await navigator.clipboard.writeText(pre.textContent);
+          await navigator.clipboard.writeText(text);
           button.textContent = "Copied!";
         } catch {
-          const range = document.createRange();
-          range.selectNodeContents(pre);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
+          const manual = document.createElement("textarea");
+          manual.readOnly = true;
+          manual.value = text;
+          manual.setAttribute("aria-label", "Source to copy");
+          block.append(manual);
+          manual.addEventListener("blur", () => manual.remove(), {once: true});
+          manual.select();
           button.textContent = "Selected — copy manually";
         }
         setTimeout(() => { button.textContent = "Copy"; }, 2000);
       });
-      pre.before(button);
+      block.append(pre, button);
     }
 
     for (const more of root.querySelectorAll("details[id^='more-']")) {

@@ -6,7 +6,7 @@ state=${GPO_STATE:-/state}
 fixtures=${GPO_FIXTURES:-/fixtures}
 export GPO_CUSTOM_OVERLAYS=${GPO_CUSTOM_OVERLAYS:-"$fixtures/custom-overlays.json"}
 export GPO_XML=${GPO_XML:-"$fixtures/repositories.xml"}
-export GPO_REPOS=${GPO_REPOS:-"gentoo gone"}
+export GPO_REPOS=${GPO_REPOS:-"gentoo gone local-kit"}
 job=gpo-job
 if [ -x ./scripts/job.sh ]; then job=./scripts/job.sh; fi
 tmp=$(mktemp -d)
@@ -72,6 +72,10 @@ chmod +x "$tmp/git"
 export PATH="$tmp:$PATH"
 
 gpo-sync --xml "$GPO_XML" --state "$state" --list | grep -q '^local-kit[[:space:]]'
+# Custom entries are listed even when only Gentoo is selected.
+GPO_STATE="$tmp/only" GPO_REPOS=gentoo "$job" sync
+test ! -d "$tmp/only/repos/local-kit"
+grep -q '"local-kit"' "$tmp/only/registry.json"
 # "gone" stays unavailable, "gentoo" uses its second URL, and local-kit
 # comes from the custom file. A repeat exercises incremental history fetch.
 for pass in 1 2; do

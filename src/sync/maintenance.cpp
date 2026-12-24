@@ -7,7 +7,7 @@
 
 namespace gpo::syncer {
 using namespace std::chrono;
-Task<void> last_change(Client& client, const string& name, Repository& repo) {
+Task<void> last_change(Client& client, const string& name, Overlay& repo) {
     auto root = client.cfg.state / "repos" / name;
     if (repo.transport == "git" || repo.transport == "hg" || repo.transport == "mercurial") {
         try {
@@ -57,7 +57,7 @@ struct Cache {
 struct Response {
     std::optional<bool> archived;
 };
-string endpoint(const Repository& repo) {
+string endpoint(const Overlay& repo) {
     string url = repo.source_url;
     if (url.empty() && !repo.sources.empty())
         url = repo.sources.front().url;

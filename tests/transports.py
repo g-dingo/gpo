@@ -433,6 +433,7 @@ def test(base, services):
     bad = subprocess.run([*custom, "--jobs", "17"], env=ENV, capture_output=True, timeout=15)
     assert bad.returncode == 1 and b"GPO_JOBS" in bad.stderr
     for bad in [{"name": "gentoo", "url": "https://example.org/kit"},
+                {"name": "bad", "url": "https://example.org/kit", "url_homepage": "example.org/kit"},
                 {"name": "bad", "url": "https://user:pass@example.org/kit"},
                 {"name": "bad", "url": "file:///tmp/kit"},
                 {"name": "bad", "type": "cvs", "url": "user@host:/root", "module": "../../escape"},
