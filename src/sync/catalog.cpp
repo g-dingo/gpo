@@ -307,7 +307,7 @@ Task<void> check_source(Client& client, const string& name, Source& source) {
         co_return;
     }
     auto started = Clock::now();
-    QUILL_LOG_INFO(app_logger, "Probing {} via {} {}", name, source.type, log_url(source));
+    QUILL_LOG_INFO(app_logger, "Probing {} via {} {}", name, source.type, source.url);
     try {
         bool output = false;
         auto status = co_await client.run(
@@ -326,7 +326,7 @@ Task<void> check_source(Client& client, const string& name, Source& source) {
             Check{false, string_view(e.what()).contains("timed out") ? "Check timed out"
                                                                      : "Anonymous access check failed"};
     }
-    QUILL_LOG_INFO(app_logger, "Probe {} via {} {} in {} ms: {}", name, source.type, log_url(source),
+    QUILL_LOG_INFO(app_logger, "Probe {} via {} {} in {} ms: {}", name, source.type, source.url,
                    elapsed_ms(started), source.check->ok ? "OK" : source.check->error);
 }
 
@@ -474,6 +474,47 @@ std::vector<News> read_news(const fs::path& directory, const string& name) {
     return news;
 }
 
+std::vector<Advisory> read_glsa(const fs::path& directory) {
+    std::vector<Advisory> items;
+    for (auto& path : children(directory)) {
+        if (path.extension() != ".xml")
+            continue;
+        auto xml = feed_text(path);
+        pugi::xml_document doc;
+        if (xml.contains("<!ENTITY") || !doc.load_buffer(xml.data(), xml.size()))
+            continue;
+        auto node = doc.child("glsa");
+        Advisory item{node.attribute("id").value(),
+                      field(node, "announced"),
+                      field(node, "title"),
+                      field(node, "synopsis"),
+                      {}};
+        if (!component(item.id) || item.title.empty() || item.date.empty())
+            continue;
+        std::set<string> packages;
+        for (auto package : node.child("affected").children("package")) {
+            Affected affected{package.attribute("name").value(), package.attribute("arch").value()};
+            if (affected.name.empty())
+                continue;
+            packages.insert(affected.name);
+            for (auto rule : package.children()) {
+                auto tag = string_view(rule.name());
+                if (tag != "vulnerable" && tag != "unaffected")
+                    continue;
+                VersionRange range{rule.attribute("range").value(), clean(rule.child_value()),
+                                   rule.attribute("slot").value()};
+                if (!range.version.empty())
+                    (tag == "vulnerable" ? affected.vulnerable : affected.unaffected)
+                        .push_back(std::move(range));
+            }
+            item.affected.push_back(std::move(affected));
+        }
+        item.packages.assign(packages.begin(), packages.end());
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
 void read_metadata(const fs::path& repos, Registry& data) {
     for (const auto& name : data.selected) {
         auto repo = repos / name;
@@ -493,42 +534,7 @@ void read_metadata(const fs::path& repos, Registry& data) {
             data.news.push_back(std::move(item));
         if (name != "gentoo")
             continue;
-        for (auto& path : children(meta / "glsa")) {
-            if (path.extension() != ".xml")
-                continue;
-            auto xml = feed_text(path);
-            pugi::xml_document doc;
-            if (xml.contains("<!ENTITY") || !doc.load_buffer(xml.data(), xml.size()))
-                continue;
-            auto node = doc.child("glsa");
-            Advisory item{node.attribute("id").value(),
-                          field(node, "announced"),
-                          field(node, "title"),
-                          field(node, "synopsis"),
-                          {}};
-            if (!component(item.id) || item.title.empty() || item.date.empty())
-                continue;
-            std::set<string> packages;
-            for (auto package : node.child("affected").children("package")) {
-                Affected affected{package.attribute("name").value(), package.attribute("arch").value()};
-                if (affected.name.empty())
-                    continue;
-                packages.insert(affected.name);
-                for (auto rule : package.children()) {
-                    auto tag = string_view(rule.name());
-                    if (tag != "vulnerable" && tag != "unaffected")
-                        continue;
-                    VersionRange range{rule.attribute("range").value(), clean(rule.child_value()),
-                                       rule.attribute("slot").value()};
-                    if (!range.version.empty())
-                        (tag == "vulnerable" ? affected.vulnerable : affected.unaffected)
-                            .push_back(std::move(range));
-                }
-                item.affected.push_back(std::move(affected));
-            }
-            item.packages.assign(packages.begin(), packages.end());
-            data.glsa.push_back(std::move(item));
-        }
+        data.glsa = read_glsa(meta / "glsa");
     }
     auto recent = [](const auto& a, const auto& b) {
         return std::tie(a.date, a.id) > std::tie(b.date, b.id);

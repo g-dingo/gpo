@@ -205,3 +205,7 @@ Added overlay selection and exclusion links with counts ordered by frequency. Co
 ### Shared filter styling
 
 Issues and News share the Packages filter panel, mobile toggle and expandable overlay list. Maintenance uses the compact filter rows on Issues and Overlays. Both native tests, DOM checks and 33 HTTP tests passed.
+
+### Overlay URLs and Gentoo advisories
+
+Preserve overlay URL text in definitions, copy output and sync logs. Checkout and link validation remain separate. Sync now fetches Gentoo's dedicated GLSA archive, merges IDs and falls back to cached advisories on failure. Verified 3,872 distinct IDs from 3,872 XML files in a shallow upstream checkout. Both native tests and 33 HTTP tests passed, including the offline fallback.

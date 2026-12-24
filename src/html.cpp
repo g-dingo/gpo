@@ -854,6 +854,7 @@ string news_sidebar(const Plan& p, const Registry& registry, const string& q) {
 
 Reply feed(const Plan& p, const Registry& registry) {
     const bool news = p.path == "/news";
+    const auto& warning = news ? registry.news_warning : registry.glsa_warning;
     const string title = news ? "Overlays' news" : "Security advisories";
     const string q = lower(param(p.args, "q"));
     string entries;
@@ -905,9 +906,7 @@ Reply feed(const Plan& p, const Registry& registry) {
         p, title,
         hero(p, title, news ? "Filter by title, overlay or date" : "Filter by package, title or GLSA ID"),
         (news ? news_sidebar(p, registry, q) : string{}) + "<section class=\"wrap catalog\">" +
-            (news && !registry.news_warning.empty()
-                 ? "<p class=\"note\">" + escape(registry.news_warning) + "</p>"
-                 : string{}) +
+            (!warning.empty() ? "<p class=\"note\">" + escape(warning) + "</p>" : string{}) +
             "<div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") + "<span class=\"counter\">" +
             count(total) + "</span></h2>" +
             outside(news ? "https://www.gentoo.org/support/news-items/" : "https://security.gentoo.org/glsa/",
@@ -952,10 +951,7 @@ Listing listed_only(const Registry& registry, const string& name) {
 
 string source_line(const Source& source) {
     // Sources that are unsuitable for checkout (including SSH) are still useful to readers.
-    // Avoid publishing passwords from rejected URLs and CVS roots.
-    auto url = source.url;
-    if (has_userinfo(url) || (url.starts_with(":pserver:") && url.find(':', 9) < url.find('@')))
-        url = "[redacted URL]";
+    const auto& url = source.url;
     string xml = "<source type=\"" + escape(source.type) + "\"";
     if (!source.module.empty())
         xml += " module=\"" + escape(source.module) + "\"";
@@ -1032,13 +1028,8 @@ string definition_html(const Overlay& overlay, bool failed) {
                 address = overlay.sources[source - 1].url;
             else if (!json && key == "feed" && feed)
                 address = overlay.feeds[feed - 1].url;
-            if (has_userinfo(address))
-                label = "[redacted URL]";
-            else if (!outside(address, address).empty())
+            if (!outside(address, address).empty())
                 label = "<a href=\"" + escape(address) + "\"" + new_tab + ">" + label + "</a>";
-            else if (address.starts_with(":pserver:") &&
-                     address.substr(9, address.find('@') - 9).contains(':'))
-                label = "[redacted URL]";
         }
         return string(text.substr(0, start)) + label + string(text.substr(end));
     };

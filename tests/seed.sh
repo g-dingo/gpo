@@ -62,6 +62,14 @@ printf '%s\n' 'Title: Archived Gentoo notice' 'Posted: 2024-01-01' 'Author: Fixt
 git -C "$archive" add -f .
 git -C "$archive" -c user.name=Tests -c user.email=tests@example.org -c commit.gpgsign=false commit -qm News
 export GPO_NEWS_URL=https://example.org/news.git
+# The dedicated archive overlaps the checkout and adds one advisory.
+archive="$tmp/glsa.git"
+git init -q "$archive"
+cp "$fixtures/gentoo/metadata/glsa/test.xml" "$archive/local.xml"
+sed 's/000000-00/202602-01/g;s/Ink fixture/External advisory/g' "$archive/local.xml" > "$archive/extra.xml"
+git -C "$archive" add -f .
+git -C "$archive" -c user.name=Tests -c user.email=tests@example.org -c commit.gpgsign=false commit -qm GLSA
+export GPO_GLSA_URL=https://example.org/glsa.git
 export TEST_GIT="$(command -v git)" TEST_ORIGIN="$tmp"
 cat > "$tmp/git" <<'GIT'
 #!/bin/sh
@@ -84,7 +92,10 @@ grep -q '"local-kit"' "$tmp/only/registry.json"
 # "gone" stays unavailable, "gentoo" uses its second URL, and local-kit
 # comes from the custom file. A repeat exercises incremental history fetch.
 for pass in 1 2; do
+    if [ "$pass" = 2 ]; then mv "$tmp/glsa.git" "$tmp/offline.git"; fi
     "$job" sync
+    grep -q 'External advisory' "$state/registry.json"
+    if [ "$pass" = 2 ]; then grep -q 'Showing cached Gentoo GLSAs' "$state/registry.json"; fi
     test "$(git -C "$state/repos/local-kit" rev-parse --show-object-format)" = sha256
     test "$(git -C "$state/repos/gentoo" rev-parse --is-shallow-repository)" = false
     test "$(git -C "$state/repos/gentoo" rev-parse --is-bare-repository)" = false

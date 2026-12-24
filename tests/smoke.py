@@ -580,6 +580,10 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("Example repository", local)
         self.assertIn('name="repo" value="local-kit"', local)
         self.assertNotIn("Toolchain update", fetch("/news?repo=gentoo")[0])
+        archive = fetch("/glsa")[0]
+        self.assertIn("External advisory", archive)
+        self.assertEqual(archive.count("Ink fixture"), 1)
+        self.assertIn("Showing cached Gentoo GLSAs", archive)
         advisory = fetch("/glsa?q=dev-libs%2Fink")[0]
         self.assertIn("Ink fixture", advisory)
         self.assertIn("amd64 arm64", advisory)

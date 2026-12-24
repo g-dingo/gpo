@@ -19,13 +19,6 @@ using Clock = std::chrono::steady_clock;
 inline auto elapsed_ms(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
 }
-inline string log_url(const Source& source) {
-    auto url = source.url.substr(0, source.url.find_first_of("?#"));
-    if (url.contains('@') || url.find_first_of("\r\n") != string::npos)
-        return "[redacted]";
-    return url;
-}
-
 struct Settings {
     fs::path state = "state", custom;
     string xml;
@@ -59,6 +52,7 @@ Task<Status> clone_git(Client&, const fs::path& dir, const string& url);
 Task<Result<bool>> refresh_git(Client&, const fs::path& dir, const string& url);
 Names cvs_command(const Source& source, const fs::path& stage);
 Registry catalog(const string& xml, const fs::path& custom);
+std::vector<Advisory> read_glsa(const fs::path& directory);
 std::vector<News> read_news(const fs::path& directory, const string& name);
 void read_metadata(const fs::path& repos, Registry& registry);
 Task<void> check_sources(Client&, Registry&, const std::set<string>& names);

@@ -85,6 +85,7 @@ struct Registry {
     std::vector<News> news;
     string news_warning;
     std::vector<Advisory> glsa;
+    string glsa_warning;
     std::optional<Report> report;
 };
 } // namespace gpo

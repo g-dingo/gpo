@@ -210,7 +210,7 @@ void diagnostics() {
               list.contains("Not selected"),
           "distinct listed reasons");
     check(list.contains("✅") && list.contains("https://example.org/feed"), "working feed link");
-    check(!list.contains("password"), "redacted rejected source");
+    check(list.contains("https://user:password@example.org/repo"), "preserve rejected source text");
     auto& linked = report.repos["linked"];
     linked.definition = "<repo><feed>https://example.org?q=@dev&amp;page=2#news</feed></repo>";
     linked.feeds.push_back({"https://example.org?q=@dev&page=2#news", {}, true});
@@ -222,6 +222,9 @@ void diagnostics() {
     linked.definition = R"({"url":"https://example.org/repo?ref=main#head"})";
     page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
     check(page.contains("https://example.org/repo?ref=main#head</a>"), "preserve JSON URL");
+    linked.definition = R"({"url":"git+ssh://git@example.org/overlay.git"})";
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("git+ssh://git@example.org/overlay.git"), "preserve SSH user");
     linked.definition.clear();
     page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
     check(page.contains("https://example.org/repo?ref=main#head"), "preserve fallback URL");
