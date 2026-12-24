@@ -508,6 +508,7 @@ class IndexTests(unittest.TestCase):
         self.assertIn('Test overlay outside Layman', custom)
         self.assertIn("Fixture maintainer", custom)
         self.assertIn("kit-dev", custom)
+        self.assertIn("kit-maintainer", custom)
         self.assertIn("mailto:kit2%40example.org", custom)
         self.assertNotIn('class="sources"', custom)
         self.assertIn("← synced via this", custom)

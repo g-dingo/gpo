@@ -99,7 +99,7 @@ Use its `profiles/repo_name` and one or more public checkout URLs.
 ]
 ```
 
-Each sync source can specify its own transport and CVS module. The default type is Git, except for rsync URLs. Set `GPO_RSYNC=1` for rsync. Homepage, feed, description and owner details are optional. Homepage URLs require an explicit HTTP or HTTPS scheme. Expanded overlay entries show the public definition with inline checks and linked owner emails. Copy omits the annotations. Keep all values public and omit credentials, query strings and fragments.
+Each sync source can specify its own transport and CVS module. The default type is Git, except for rsync URLs. Set `GPO_RSYNC=1` for rsync. Homepage, feed, description and owner details are optional. Each owner can provide a single `nickname`, a list such as `"nicknames": ["owner", "alias"]`, or both. Homepage URLs require an explicit HTTP or HTTPS scheme. Expanded overlay entries show the public definition with inline checks and linked owner emails. Copy omits the annotations. Keep all values public and omit credentials, query strings and fragments.
 
 For a single source, you can also use the shorter `url` form. The following examples show the other formats. Substitute real names and URLs before enabling them.
 

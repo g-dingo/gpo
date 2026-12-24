@@ -29,7 +29,7 @@ struct Owner {
 };
 struct OverlayOwner {
     string name, email, nickname;
-    Names emails;
+    Names emails, nicknames;
 };
 struct Overlay {
     string description, homepage;
