@@ -57,6 +57,8 @@ struct Advisory {
 };
 struct Issue {
     string repo, kind, subject, atom, message, action, log, cause;
+    string source = "internal", severity;
+    int64_t checked = 0;
 };
 struct Report {
     std::vector<Issue> issues;

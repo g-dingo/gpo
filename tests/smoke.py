@@ -290,6 +290,15 @@ class IndexTests(unittest.TestCase):
                 self.assertNotIn("amd64", path)
             self.assertIn(f'name="cycle_arch" value="amd64" data-state="{state}"', body)
 
+    def test_issue_sources(self):
+        issues, _ = fetch("/issues?source=pkgcraft")
+        self.assertIn("wrong-name.ebuild", issues)
+        self.assertNotIn("Non-public feed address", issues)
+        internal, _ = fetch("/issues?source=internal")
+        self.assertIn("Non-public feed address", internal)
+        self.assertNotIn("wrong-name.ebuild", internal)
+        self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
+
     def test_issue_filters(self):
         reports = fetch("/issues?repo=local-kit&cause=keyword-conflict&outcome=partial&kind=invalid")[0]
         self.assertIn("Conflicting KEYWORDS for arm64", reports)

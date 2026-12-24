@@ -161,6 +161,7 @@ fn partial(
         let invalid = |cause, message: String, log: String, report: &mut Report| {
             report
                 .package(&overlay.name, cpv, "invalid", cause, message, "Partial")
+                .pkgcraft()
                 .with_log(&log);
         };
         for word in field("KEYWORDS").split_whitespace() {
@@ -386,6 +387,7 @@ fn open(
                 let (kind, cause, reason) = classify(&msg, false);
                 report
                     .record(&overlay.name, kind, cause, "Repository", reason, "Partial")
+                    .pkgcraft()
                     .with_log(&msg);
                 overlays.push(overlay);
             }
@@ -497,6 +499,7 @@ fn parse_one(
                 let detail = error.strip_prefix(&prefix).unwrap_or(&error);
                 report
                     .package(name, cpv, kind, cause, reason, "Partial")
+                    .pkgcraft()
                     .with_log(&format!("pkgcraft: {prefix}{detail}"));
                 partial(&source, overlay, cpv, report, kind != "invalid")
             }

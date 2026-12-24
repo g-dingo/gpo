@@ -201,7 +201,7 @@ bool filter_visible(const Plan& p, const string& key) {
     if (p.directory.empty())
         return key == "arch" || key == "flag" || key == "dep" || key == "category" || key == "repo";
     if (p.directory == "issues")
-        return key == "repo" || key == "kind" || key == "cause" || key == "outcome";
+        return key == "source" || key == "repo" || key == "kind" || key == "cause" || key == "outcome";
     if (p.directory == "news")
         return key == "repo";
     return p.directory == "repo" && (key == "source" || key == "status" || key == "repo");
@@ -630,9 +630,12 @@ Reply issues(const Plan& p, const Registry& registry) {
     const auto& report = *registry.report;
     const auto q = lower(param(p.args, "q")), kind = param(p.args, "kind"), cause = param(p.args, "cause"),
                outcome = param(p.args, "outcome");
-    const Params types{
-        {"invalid", "Invalid data"}, {"unavailable", "Unavailable"}, {"compatibility", "Compatibility"}};
-    std::map<string, int> by_type, by_cause, by_outcome;
+    const Params types{{"qa", "QA"},
+                       {"invalid", "Invalid data"},
+                       {"unavailable", "Unavailable"},
+                       {"compatibility", "Compatibility"}};
+    std::map<string, int> by_type, by_cause, by_outcome, by_source;
+    const auto source = param(p.args, "source");
     int total = 0, offset = (p.page - 1) * p.limit;
     string entries;
     for (const auto& issue : report.issues) {
@@ -640,17 +643,25 @@ Reply issues(const Plan& p, const Registry& registry) {
         const auto& type = issue.kind;
         const string reason = issue_causes.contains(issue.cause) ? issue.cause : "other";
         if (!maintenance_matches(p, registry, origin) || !matches(p.args, "repo", origin) ||
-            selected(p.args, "exclude_kind", type) || selected(p.args, "exclude_cause", reason))
+            selected(p.args, "exclude_source", issue.source) || selected(p.args, "exclude_kind", type) ||
+            selected(p.args, "exclude_cause", reason))
             continue;
-        if (!q.empty() && !lower(origin + " " + issue.subject + " " + issue.message + " " + issue.action +
-                                 " " + issue_causes.at(reason) + " " + issue.log)
-                               .contains(q))
+        if (!q.empty() &&
+            !lower(origin + " " + issue.source + " " + issue.severity + " " + issue.subject + " " +
+                   issue.message + " " + issue.action + " " + issue_causes.at(reason) + " " + issue.log)
+                 .contains(q))
             continue;
         const auto action = std::ranges::find_if(
             issue_outcomes, [&](const auto& field) { return field.second == issue.action; });
         const string result = action == issue_outcomes.end() ? "other" : action->first;
         const bool type_ok = kind.empty() || type == kind, cause_ok = cause.empty() || reason == cause,
                    outcome_ok = outcome.empty() || result == outcome;
+        if (type_ok && cause_ok && outcome_ok) {
+            ++by_source[""];
+            ++by_source[issue.source];
+        }
+        if (!source.empty() && source != issue.source)
+            continue;
         // Count alternatives with every other filter still applied.
         if (cause_ok && outcome_ok) {
             ++by_type[""];
@@ -678,6 +689,11 @@ Reply issues(const Plan& p, const Registry& registry) {
                    "</strong><a class=\"repo\" href=\"" + change(p, "repo", origin) + "\">" + icon("repo") +
                    escape(origin) + "</a>" + omit_link(p, "repo", origin) + overlay_link(origin) +
                    "</div><p>" + escape(issue.message) + "</p>";
+        entries +=
+            "<small>" + escape(issue.source) + (issue.severity.empty() ? "" : " · " + escape(issue.severity));
+        if (issue.checked > 0)
+            entries += " · checked " + date(issue.checked);
+        entries += "</small>";
         if (auto log = issue.log; !log.empty())
             entries += "<details class=\"diagnostic\"><summary>Error log " + icon("down") +
                        "</summary><pre>" + escape(log) + "</pre></details>";
@@ -706,9 +722,9 @@ Reply issues(const Plan& p, const Registry& registry) {
                 add(value, caption);
         return bar + "</nav>";
     };
-    s += maintenance_filters(p) + facet("kind", types, by_type, true) +
-         facet("cause", issue_causes, by_cause, true) + facet("outcome", issue_outcomes, by_outcome, false) +
-         chips(p) + "<div class=\"panel\">";
+    s += maintenance_filters(p) + facet("source", issue_sources, by_source, true) +
+         facet("kind", types, by_type, true) + facet("cause", issue_causes, by_cause, true) +
+         facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";
     return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section>");

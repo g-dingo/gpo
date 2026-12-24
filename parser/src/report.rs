@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize)]
 pub struct Issue {
+    source: &'static str,
     repo: String,
     kind: &'static str,
     cause: &'static str,
@@ -17,6 +18,11 @@ pub struct Issue {
 }
 
 impl Issue {
+    pub fn pkgcraft(&mut self) -> &mut Self {
+        self.source = "pkgcraft";
+        self
+    }
+
     pub fn with_log(&mut self, log: &str) {
         let log = public_log(log);
         if !log.is_empty() {
@@ -92,6 +98,7 @@ impl Report {
         let message = message.into();
         let log = public_log(&format!("gpo-scan: [{repo}] {subject}: {message}"));
         self.issues.push(Issue {
+            source: "internal",
             repo: repo.to_owned(),
             kind,
             cause,

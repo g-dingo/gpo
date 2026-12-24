@@ -86,7 +86,7 @@ string param(const auto& params, const string& key, const string& fallback = "")
     auto it = params.find(key);
     return it == params.end() ? fallback : it->second;
 }
-extern const Params issue_causes, issue_outcomes;
+extern const Params issue_sources, issue_causes, issue_outcomes;
 string architecture(const string& keyword);
 bool selected(const Query&, const string& key, const string& value);
 bool matches(const Query&, const string& key, const string& value);

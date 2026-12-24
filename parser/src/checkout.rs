@@ -99,6 +99,7 @@ pub fn view(
                 "pkgcraft needs an internal name. The Layman name is preserved.",
                 "Adapted",
             )
+            .pkgcraft()
             .with_log(&format!("profiles/repo_name: {error}"));
     } else {
         fs::write(profiles.join("repo_name"), id)?;
@@ -197,8 +198,12 @@ pub fn discover(root: &Path, name: &str, tolerant: bool, report: &mut Report) ->
                             format!("Unexpected path. Expected {} for {cpv}.", cpv.relpath())
                         }
                     };
-                    report.record(name,"invalid","path",&format!("{category}/{}/{file}",pkg.file_name().to_string_lossy()),
-                        "The filename does not match a valid package and version in this directory.","Skipped").with_log(&log);
+                    let issue = report.record(name,"invalid","path",&format!("{category}/{}/{file}",pkg.file_name().to_string_lossy()),
+                        "The filename does not match a valid package and version in this directory.","Skipped");
+                    if log.starts_with("pkgcraft:") {
+                        issue.pkgcraft();
+                    }
+                    issue.with_log(&log);
                     report.skipped += 1;
                 }
             }

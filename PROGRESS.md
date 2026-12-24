@@ -155,3 +155,7 @@ No full-data release test, production network scan, remote workflow, paid resour
 ### 2026-12-24 — #6 maintenance tags
 
 Added independent calendar-year and archive markers, intersection and exclusion filters, and anonymous public project lookups with persistent host budgets. CTest passed including anniversary and combined-tag checks. All 30 HTTP tests passed with local Git dates. The fixture registry skips external archive APIs, so live provider responses and quotas remain unverified.
+
+### 2026-12-24 — #7 issue sources
+
+Added per-diagnostic attribution and path-specific source filters. App checks such as KEYWORDS conflicts remain internal even when pkgcraft parsed the package. CTest, Clippy, 16 Rust tests and 31 fixture HTTP tests passed. The ordinary pkgcheck fixture emitted 11 diagnostics before exiting with an error on a missing Manifest. Preserve partial output and report incomplete scans separately.

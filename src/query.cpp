@@ -15,7 +15,15 @@ bool matches(const Query& args, const string& key, const string& value) {
     return (!args.contains(key) || selected(args, key, value)) && !selected(args, "exclude_" + key, value);
 }
 
-const Params issue_causes{{"sync", "Sync failures"},
+const Params issue_sources{{"pkgcheck", "pkgcheck"}, {"pkgcraft", "pkgcraft"}, {"internal", "Internal"}};
+const Params issue_causes{{"qa-url", "Upstream URLs"},
+                          {"qa-manifest", "Manifests"},
+                          {"qa-style", "Ebuild style"},
+                          {"qa-metadata", "Package metadata"},
+                          {"qa-deps", "Package dependencies"},
+                          {"qa-check", "Other QA checks"},
+                          {"qa-scan", "QA scan failures"},
+                          {"sync", "Sync failures"},
                           {"feed", "Feeds"},
                           {"history", "History and dates"},
                           {"empty", "Empty overlays"},
@@ -35,11 +43,11 @@ const Params issue_causes{{"sync", "Sync failures"},
                           {"metadata", "Metadata"},
                           {"generation", "Metadata generation"},
                           {"other", "Other"}};
-const Params issue_outcomes{{"skipped", "Skipped"},        {"partial", "Partial"},
-                            {"indexed", "Indexed"},        {"adapted", "Adapted"},
-                            {"reused", "Reused checkout"}, {"feed", "Feed unavailable"},
-                            {"cached", "Cached dates"},    {"undated", "No dates"},
-                            {"omitted", "Dates omitted"},  {"other", "Other"}};
+const Params issue_outcomes{
+    {"reported", "Reported"},     {"skipped", "Skipped"},     {"partial", "Partial"},
+    {"indexed", "Indexed"},       {"adapted", "Adapted"},     {"reused", "Reused checkout"},
+    {"feed", "Feed unavailable"}, {"cached", "Cached dates"}, {"undated", "No dates"},
+    {"omitted", "Dates omitted"}, {"other", "Other"}};
 
 string architecture(const string& keyword) {
     return keyword.starts_with('~') || keyword.starts_with('-') ? keyword.substr(1) : keyword;
@@ -172,9 +180,9 @@ static bool valid_filter(const string& key, const string& value) {
     if (key == "cause")
         return issue_causes.contains(value);
     if (key == "kind")
-        return value == "invalid" || value == "unavailable" || value == "compatibility";
+        return value == "invalid" || value == "unavailable" || value == "compatibility" || value == "qa";
     if (key == "source")
-        return value == "layman" || value == "custom";
+        return issue_sources.contains(value) || value == "layman" || value == "custom";
     return component(value);
 }
 
@@ -350,6 +358,13 @@ Plan plan(string_view target, const string& collection) {
         if (ec != std::errc{} || end != page.data() + page.size() || p.page < 1 || p.page > 100000)
             throw ClientError(400, "Invalid page.");
     }
+    if (p.path == "/issues" || p.path == "/overlays") {
+        for (const auto& [key, value] : p.args)
+            if ((key == "source" || key == "exclude_source") &&
+                !(p.path == "/issues" ? issue_sources.contains(value)
+                                      : value == "custom" || value == "layman"))
+                throw ClientError(400, "Invalid source.");
+    }
     if (p.path == "/news" || p.path == "/glsa" || p.path == "/issues") {
         if (p.path == "/issues") {
             auto k = param(p.args, "kind");
@@ -369,9 +384,6 @@ Plan plan(string_view target, const string& collection) {
     else if (p.path == "/use")
         p.directory = "flags";
     else if (p.path == "/overlays") {
-        auto source = param(p.args, "source");
-        if (!source.empty() && !valid_filter("source", source))
-            throw ClientError(400, "Invalid overlay source.");
         auto status = param(p.args, "status");
         if (!status.empty() && status != "listed" && status != "indexed")
             throw ClientError(400, "Invalid overlay status.");
