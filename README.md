@@ -22,7 +22,7 @@ Keep your volumes, `.env` and `custom-overlays.json`. Run `docker compose up --b
 
 ## Packages and news
 
-[Packages](http://127.0.0.1:8080/) and searches default to **First appearance**. Each `category/name` gets the earliest known date for any of its versions across all indexed overlays. The most recently introduced packages appear first. Adding another version or applying an overlay filter keeps the original package date. A package that moves to another category gets a new identity.
+[Packages](http://127.0.0.1:8080/) defaults to **First appearance** when browsing. Text searches default to **Relevance**, with exact package names first. Paste a versioned atom such as `media-libs/gst-plugins-base-1.28.10::gentoo` to match that ebuild. Existing installations need to rerun the index job once to index the version field. Each `category/name` gets the earliest known date for any of its versions across all indexed overlays. The most recently introduced packages appear first. Adding another version or applying an overlay filter keeps the original package date. A package that moves to another category gets a new identity.
 
 The number next to the heading counts matching packages. The second count covers all ebuilds in the published index, including partial records. Each row shows **First seen** and **Last updated**. [Sort by Last updated](http://127.0.0.1:8080/?sort=updated) to see the newest addition or edit to any current ebuild for that package. Both dates stay the same when you filter by overlay.
 
@@ -267,7 +267,7 @@ Set `GPO_SYNC_LOG_LEVEL=trace_l2` to trace subprocess pipe reads. Loggers such a
 | `/healthz` | Active collection status and ebuild count |
 | `/robots.txt`, `/sitemap.xml` | Crawler rules and canonical URLs from the published collection |
 
-Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. The default is `sort=first_seen` for both HTML and `/api/search`. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
+Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. HTML and `/api/search` default to `sort=relevance` with a search term and `sort=first_seen` otherwise. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
 
 The same filter syntax works on `/` and `/api/search`. Repeat a filter parameter or separate values with commas. Duplicate selections count once. Up to 48 distinct filter values fit in a request, subject to the 4,096-byte request target limit. If the same value is both included and excluded, the exclusion takes precedence.
 

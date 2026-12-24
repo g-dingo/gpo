@@ -262,6 +262,43 @@ static string package_filters(const Query& args) {
     return filters;
 }
 
+string package_sort(const Query& args) {
+    return param(args, "sort", param(args, "q", "*") == "*" ? "first_seen" : "relevance");
+}
+
+// Parse pasted Gentoo ebuild identifiers separately from ordinary full-text queries.
+static string ebuild_filter(string query) {
+    if (query.starts_with('='))
+        query.erase(0, 1);
+    const auto separator = query.find("::");
+    string repo;
+    if (separator != string::npos) {
+        repo = query.substr(separator + 2);
+        if (!component(repo))
+            return {};
+        query.resize(separator);
+    }
+    if (!valid_atom(query))
+        return {};
+    string version;
+    const auto slash = query.find('/');
+    for (auto i = query.rfind('-'); i != string::npos && i > slash + 1; i = query.rfind('-', i - 1)) {
+        if (query[i + 1] >= '0' && query[i + 1] <= '9') {
+            version = query.substr(i + 1);
+            query.resize(i);
+            break;
+        }
+    }
+    if (repo.empty() && version.empty())
+        return {};
+    string clause = "atom:=`" + query + "`";
+    if (!version.empty())
+        clause += " && version:=`" + version + "`";
+    if (!repo.empty())
+        clause += " && repo:=`" + repo + "`";
+    return clause;
+}
+
 std::expected<Plan, ClientError> parse_request(string_view target, const string& collection) {
     if (target.empty() || target[0] != '/' || target.size() > 4096)
         return std::unexpected(ClientError(400, "Invalid request target."));
@@ -444,7 +481,16 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
         ts["facet_strategy"] = "exhaustive";
         p.limit = 60;
     } else {
-        string filters = package_filters(p.args);
+        const auto ebuild = ebuild_filter(q);
+        if (!ebuild.empty())
+            ts["q"] = "*";
+        auto filters_for = [&](const Query& args) {
+            auto filters = package_filters(args);
+            if (!ebuild.empty())
+                filters += (filters.empty() ? "" : " && ") + ebuild;
+            return filters;
+        };
+        string filters = filters_for(p.args);
         if (!filters.empty())
             ts["filter_by"] = filters;
         if (!p.api) {
@@ -469,12 +515,12 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
             counts["page"] = "1";
             counts["per_page"] = "0";
             counts["facet_by"] = key;
-            counts["filter_by"] = package_filters(other);
+            counts["filter_by"] = filters_for(other);
             return url(base + "/documents/search", Query(counts.begin(), counts.end()));
         };
         p.category_choices = choices("category");
         p.repo_choices = choices("repo");
-        auto sort = param(p.args, "sort", "first_seen");
+        auto sort = package_sort(p.args);
         if (sort == "first_seen" || sort == "updated") {
             // All versions share both package dates. Rank future timestamps
             // last before grouping and paging, even on a filtered search.
@@ -483,9 +529,15 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
                 "_eval(" + field + ":<=" + std::to_string(p.now) + "):desc," + field + ":desc,rank:desc";
         } else if (sort == "name")
             ts["sort_by"] = "alpha:asc,rank:desc,added:desc";
-        else if (sort == "relevance")
-            ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
-        else
+        else if (sort == "relevance") {
+            if (!ebuild.empty())
+                ts["sort_by"] = "rank:desc,added:desc";
+            else if (component(q) || valid_atom(q)) {
+                const string field = valid_atom(q) ? "atom" : "name";
+                ts["sort_by"] = "_eval(" + field + ":=`" + q + "`):desc,_text_match:desc,rank:desc";
+            } else
+                ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
+        } else
             return std::unexpected(ClientError(400, "Unknown sort order."));
     }
     p.target = url(base + "/documents/search", Query(ts.begin(), ts.end()));

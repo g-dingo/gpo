@@ -474,7 +474,7 @@ string sidebar(const Plan& p, const Facets& facets) {
 }
 
 string sort_menu(const Plan& p) {
-    auto key = param(p.args, "sort", "first_seen");
+    auto key = package_sort(p.args);
     const Params sorts{{"first_seen", "First appearance"},
                        {"updated", "Last updated"},
                        {"name", "Name A–Z"},
@@ -842,7 +842,7 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
                count(total) + "</span></h2>" + sort_menu(p) + "</div>" + "<p class=\"totals\">" +
                count(data.total_ebuilds) + (data.total_ebuilds == 1 ? " ebuild" : " ebuilds") +
                " in the full index</p>" + chips(p);
-    auto sort = param(p.args, "sort", "first_seen");
+    auto sort = package_sort(p.args);
     if (sort == "first_seen")
         s += "<p class=\"note\">Newest packages first, by the earliest known appearance of each "
              "<code>category/name</code> across all indexed overlays. New versions keep the original "

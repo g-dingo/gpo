@@ -34,10 +34,20 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("source", results["items"][0])
         self.assertEqual(api("/api/search?q=quill&page=2")["items"], [])
 
+    def test_ebuild_search(self):
+        query = "q=app-editors/quill-1.9-r2::gentoo"
+        self.assertIn("Relevance", fetch("/?q=quill")[0])
+        self.assertIn("1.9-r2", fetch("/?" + query)[0])
+        versions = api("/api/search?" + query)["items"]
+        self.assertEqual([(v["repo"], v["version"]) for v in versions], [("gentoo", "1.9-r2")])
+        self.assertFalse(api("/api/search?" + query + "&repo=local-kit")["items"])
+        self.assertFalse(api("/api/search?q=app-editors/quill-1.9-r2::local-kit")["items"])
+        self.assertEqual(api("/api/search?q=%3Dapp-editors/quill-1.10")["items"][0]["version"], "1.10")
+
     def test_first_appearance(self):
         # Both packages match "for". The newer package has an undated
         # surviving ebuild and its first version was removed in another repo.
-        for query in ("", "?q=for", "?repo=gentoo&q=for", "?q=for&sort=first_seen"):
+        for query in ("", "?repo=gentoo&q=for&sort=first_seen", "?q=for&sort=first_seen"):
             items = api("/api/search" + query)["items"]
             self.assertEqual([r["atom"] for r in items[:2]], ["dev-libs/ink", "app-editors/quill"])
             self.assertEqual([r["first_seen"] for r in items[:2]], [1550000000, 1500000000])

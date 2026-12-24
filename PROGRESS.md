@@ -225,3 +225,7 @@ Allowed same-origin fonts in the Content Security Policy. Verified visible glyph
 ### Overlay category icon coverage
 
 Expanded the shared font to 151 glyphs across 251 category and family mappings. Verified the mapping against CSS and the WOFF2 character map. Reviewed the glyph gallery and both fixture pages in Firefox. Both native tests and 34 HTTP tests passed.
+
+### Search ranking and versioned atoms
+
+Search uses exact name priority and relevance unless a sort was requested. Added a version field to the index and tested qualified ebuild queries, revisions, filters and provider lookup. Native tests and 35 HTTP tests passed.

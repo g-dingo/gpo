@@ -47,13 +47,17 @@ void routes() {
     check(legacy.target.empty() && param(legacy.args, "repo") == "guru" &&
               param(legacy.args, "sort") == "updated",
           "legacy link redirects with its filters");
-    for (auto route : {"/", "/?q=cmake", "/api/search?q=cmake&repo=guru", "/?sort=first_seen"}) {
+    for (auto route : {"/", "/?q=cmake&sort=first_seen", "/?sort=first_seen"}) {
         auto search = plan(route, "demo");
         check(search.target.contains("sort_by=_eval%28first_seen%3A%3C%3D") &&
                   search.target.contains("first_seen%3Adesc"),
               "package age independent of query");
     }
-    check(plan("/?q=x&sort=relevance", "demo").target.contains("sort_by=_text_match"), "explicit relevance");
+    check(plan("/?q=x&sort=relevance", "demo").target.contains("_text_match%3Adesc"), "explicit relevance");
+    check(plan("/?q=cmake", "demo").target.contains("_eval%28name%3A%3D%60cmake%60"), "exact name first");
+    auto cpv = plan("/?q=media-libs/gst-plugins-base-1.28.10::gentoo", "demo");
+    check(cpv.provider_params.at("filter_by") ==
+              "atom:=`media-libs/gst-plugins-base` && version:=`1.28.10` && repo:=`gentoo`", "qualified ebuild");
     check(plan("/about", "demo").target.empty(), "About is local");
     auto latest = plan("/?sort=updated&repo=guru", "demo");
     check(latest.grouped && latest.target.contains("sort_by=_eval%28last_updated%3A%3C%3D") &&
