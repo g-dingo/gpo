@@ -233,3 +233,7 @@ Search uses exact name priority and relevance unless a sort was requested. Added
 ### Issue causes by source
 
 Split cause counts by reporting source and added twelve pkgcheck groups. Verified the classifier, native tests and 35 HTTP tests. A separate local fixture placed dev-build/cmake first among 13 matches and returned exactly one hit for media-libs/gst-plugins-base-1.28.10::gentoo.
+
+### Color category icons
+
+Bundled 71 Noto Color Emoji glyphs and 80 Nerd Font glyphs in separate WOFF2 subsets. Checked the full gallery and fixture pages in Firefox. Both native tests and 35 HTTP tests passed. Rebuild with scripts/subset_icons.py using the TTF versions listed in its help and the license files.

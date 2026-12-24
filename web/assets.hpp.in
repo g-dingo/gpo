@@ -1,6 +1,7 @@
 #pragma once
 namespace gpo {
-inline constexpr unsigned char package_icons[] = {@GPO_FONT@};
+inline constexpr unsigned char package_icons[] = {@GPO_FONT_icons@};
+inline constexpr unsigned char color_icons[] = {@GPO_FONT_color@};
 inline constexpr char revision[] = "@GPO_REVISION@";
 inline constexpr char revision_date[] = "@GPO_REVISION_DATE@";
 inline constexpr char search_js[] = R"gpo(@GPO_SEARCH@)gpo";

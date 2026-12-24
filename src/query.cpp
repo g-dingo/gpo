@@ -388,7 +388,7 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
         p.empty_filter = true;
     }
     if (p.path == "/search.js" || p.path == "/style.css" || p.path == "/blocks.svg" ||
-        p.path == "/favicon.svg" || p.path == "/icons.woff2") {
+        p.path == "/favicon.svg" || p.path == "/icons.woff2" || p.path == "/color.woff2") {
         p.asset = true;
         return p;
     }
