@@ -130,8 +130,7 @@ bool has_userinfo(string_view url) {
 string outside(const string& target, const string& label) {
     if ((!target.starts_with("https://") && !target.starts_with("http://") && !target.starts_with("git://") &&
          !target.starts_with("rsync://")) ||
-        target.find_first_of("\\\r\n\t ") != string::npos ||
-        has_userinfo(target))
+        target.find_first_of("\\\r\n\t ") != string::npos || has_userinfo(target))
         return "";
     return "<a class=\"out\" href=\"" + escape(target) + "\"" + new_tab + ">" + escape(label) +
            icon("external") + "</a>";
@@ -410,6 +409,15 @@ string architectures(const Plan& p, const std::vector<Count>& counts) {
     return out;
 }
 
+string more_choices(const string& key, const string& more) {
+    if (!more.empty()) {
+        const string plural = key == "category" ? "categories" : key == "repo" ? "overlays" : "USE flags";
+        return "<details class=\"more\" id=\"more-" + key + "\"><summary>More " + plural + icon("down") +
+               "</summary><div class=\"choices\">" + more + "</div></details>";
+    }
+    return {};
+}
+
 string facet_choices(const Plan& p, const string& key, const std::vector<Count>& counts) {
     auto active = active_values(p, key);
     string first, more;
@@ -422,12 +430,7 @@ string facet_choices(const Plan& p, const string& key, const std::vector<Count>&
     }
     for (const auto& value : active)
         first += choice(p, key, value);
-    if (!more.empty()) {
-        const string plural = key == "category" ? "categories" : key == "repo" ? "overlays" : "USE flags";
-        first += "<details class=\"more\" id=\"more-" + key + "\"><summary>More " + plural + icon("down") +
-                 "</summary><div class=\"choices\">" + more + "</div></details>";
-    }
-    return first;
+    return first + more_choices(key, more);
 }
 
 string exact_names(const string& key) {
@@ -452,11 +455,15 @@ string exact_names(const string& key) {
     return s;
 }
 
+string filter_panel() {
+    return "<aside><input type=\"checkbox\" class=\"toggle\" id=\"filters\">"
+           "<label for=\"filters\">" +
+           icon("filters") + "Filters" + icon("down") + "</label><div class=\"line\"><h2>" + icon("filters") +
+           "Filters</h2></div><div class=\"panel filters\">";
+}
+
 string sidebar(const Plan& p, const Facets& facets) {
-    string s = "<aside><input type=\"checkbox\" class=\"toggle\" id=\"filters\">"
-               "<label for=\"filters\">" +
-               icon("filters") + "Filters" + icon("down") + "</label><div class=\"line\"><h2>" +
-               icon("filters") + "Filters</h2></div><div class=\"panel filters\">";
+    string s = filter_panel();
     auto reset = href(p.path, {{"q", param(p.args, "q")}, {"sort", param(p.args, "sort")}});
     s += "<div class=\"filter-head\"><div class=\"filter-actions\"><input type=\"submit\" class=\"submit\" "
          "value=\"Apply filters\">"
@@ -548,7 +555,8 @@ bool maintenance_matches(const Plan& p, const Registry& registry, const string& 
 }
 
 string maintenance_filters(const Plan& p) {
-    string bar = "<nav class=\"chips directory-filters\" aria-label=\"Maintenance\"><b>Maintenance</b>";
+    string bar =
+        "<nav class=\"chips directory-filters filter-group\" aria-label=\"Maintenance\"><b>Maintenance</b>";
     for (const auto& [key, label] : maintenance_labels) {
         if (selected(p.args, "exclude_maintenance", key))
             continue;
@@ -627,6 +635,30 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
     s += "</div>" + pager(p, total) + "</section></div>";
     return search_page(p, q.empty() ? title : q, hero(p, title, "Search packages"), std::move(s));
 }
+string overlay_sidebar(const Plan& p, const std::map<string, int>& counts) {
+    std::vector<Count> overlays;
+    for (const auto& [name, total] : counts)
+        if (!selected(p.args, "exclude_repo", name))
+            overlays.push_back({name, total});
+    std::ranges::stable_sort(overlays, std::greater{}, &Count::count);
+    string panel = "<div class=\"wrap columns\">" + filter_panel() +
+                   "<details id=\"facet-repo\" open><summary>Overlay" + icon("down") + "</summary>";
+    if (p.args.contains("repo"))
+        panel += "<a class=\"reset\" href=\"" + change(p, "repo", "") + "\">All overlays</a>";
+    string more;
+    int index = 0;
+    for (const auto& [name, total] : overlays) {
+        const bool active = selected(p.args, "repo", name);
+        auto& section = ++index <= 6 || active ? panel : more;
+        section += "<div class=\"choice\" data-count=\"" + std::to_string(total) +
+                   "\"><a class=\"filter\" href=\"" + change(p, "repo", active ? "" : name) + "\"" +
+                   (active ? " aria-current=\"page\"" : "") + "><span class=\"value\" title=\"" +
+                   escape(name) + "\">" + escape(name) + "</span><small>" + count(total) + "</small></a>" +
+                   omit_link(p, "repo", name) + "</div>";
+    }
+    return panel + more_choices("repo", more) + "</details></div></aside>";
+}
+
 Reply issues(const Plan& p, const Registry& registry) {
     const auto banner = hero(p, "Indexing issues", "Search issues");
     string s = "<section class=\"wrap catalog\">";
@@ -712,25 +744,14 @@ Reply issues(const Plan& p, const Registry& registry) {
                    "</span><a href=\"" + change(p, "cause", reason) + "\">" + issue_causes.at(reason) +
                    "</a><small>" + escape(issue.action) + "</small></div></article>";
     }
-    string sidebar = R"(<div class="wrap columns"><aside class="panel filters issue-overlays"><h2>Overlays</h2>)";
-    if (p.args.contains("repo"))
-        sidebar += "<a href=\"" + change(p, "repo", "") + "\">All overlays</a>";
-    std::vector<std::pair<string, int>> overlays(by_overlay.begin(), by_overlay.end());
-    std::ranges::stable_sort(overlays, std::greater{}, &std::pair<string, int>::second);
-    sidebar += "<div class=\"choices\">";
-    for (const auto& [name, n] : overlays) {
-        sidebar += "<div class=\"news-filter\"><a href=\"" + change(p, "repo", name) + "\"" +
-                   (selected(p.args, "repo", name) ? " aria-current=\"page\"" : "") + ">" +
-                   escape(name) + " · " + count(n) + "</a>" + omit_link(p, "repo", name) + "</div>";
-    }
-    s = sidebar + "</div></aside><section class=\"catalog\">";
+    s = overlay_sidebar(p, by_overlay) + "<section class=\"catalog\">";
     s += "<div class=\"line issue-totals\"><h2>Issues<span class=\"counter\">" + count(total) +
          "</span></h2><span class=\"legend\">" + count(report.indexed) + " indexed · " +
          count(report.partial) + " partial · " + count(report.skipped) + " skipped</span></div>";
     auto facet = [&](const string& key, const Params& options, std::map<string, int>& totals, bool exclude) {
         const auto current = param(p.args, key);
         const auto& title = labels.at(key);
-        string bar = "<nav class=\"chips directory-filters issue-facet\" aria-label=\"" + title + "\"><b>" +
+        string bar = "<nav class=\"chips directory-filters filter-group\" aria-label=\"" + title + "\"><b>" +
                      title + "</b>";
         auto add = [&](const string& value, const string& caption) {
             bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + change(p, key, value) + "\"" +
@@ -828,11 +849,7 @@ string news_sidebar(const Plan& p, const Registry& registry, const string& q) {
     for (const auto& item : registry.news)
         if (q.empty() || lower(item.title + " " + item.date + " " + item.repo).contains(q))
             ++counts[item.repo];
-    string sidebar = "<div class=\"wrap columns\"><aside class=\"filters\"><h2>Overlays</h2>";
-    for (const auto& [name, total] : counts)
-        sidebar += "<div class=\"news-filter\"><a href=\"" + change(p, "repo", name) + "\">" + escape(name) +
-                   " · " + count(total) + "</a>" + omit_link(p, "repo", name) + "</div>";
-    return sidebar + "</aside>";
+    return overlay_sidebar(p, counts);
 }
 
 Reply feed(const Plan& p, const Registry& registry) {
@@ -887,12 +904,12 @@ Reply feed(const Plan& p, const Registry& registry) {
     return search_page(
         p, title,
         hero(p, title, news ? "Filter by title, overlay or date" : "Filter by package, title or GLSA ID"),
-        (news ? news_sidebar(p, registry, q) : string{}) +
+        (news ? news_sidebar(p, registry, q) : string{}) + "<section class=\"wrap catalog\">" +
             (news && !registry.news_warning.empty()
                  ? "<p class=\"note\">" + escape(registry.news_warning) + "</p>"
                  : string{}) +
-            "<section class=\"wrap catalog\"><div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") +
-            "<span class=\"counter\">" + count(total) + "</span></h2>" +
+            "<div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") + "<span class=\"counter\">" +
+            count(total) + "</span></h2>" +
             outside(news ? "https://www.gentoo.org/support/news-items/" : "https://security.gentoo.org/glsa/",
                     "Gentoo archive") +
             "</div>" + (news ? chips(p) : "") + "<div class=\"panel\">" + entries + "</div>" +

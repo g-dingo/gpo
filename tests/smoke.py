@@ -310,21 +310,33 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("wrong-name.ebuild", internal)
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
 
+    def test_shared_filters(self):
+        for path in ("/", "/issues", "/news"):
+            panel = fetch(path)[0].split("<aside>", 1)[1].split("</aside>", 1)[0]
+            self.assertIn('for="filters"', panel)
+            self.assertIn('class="panel filters"', panel)
+            self.assertIn('id="facet-repo"', panel)
+            self.assertIn('class="choice"', panel)
+        for path in ("/issues", "/overlays"):
+            self.assertIn('class="chips directory-filters filter-group" aria-label="Maintenance"', fetch(path)[0])
+        news = fetch("/news?repo=gentoo")[0]
+        self.assertIn('class="filter" href="/news" aria-current="page"', news)
+
     def test_issue_overlay_sidebar(self):
         def sidebar(query):
             page = fetch("/issues?" + query)[0]
-            return page.split('<aside class="panel filters issue-overlays">', 1)[1].split("</aside>", 1)[0]
+            return page.split('<aside>', 1)[1].split("</aside>", 1)[0]
 
         feeds = sidebar("cause=feed")
-        self.assertIn("gentoo · 1", feeds)
+        self.assertIn("gentoo</span><small>1", feeds)
         self.assertIn('href="/issues?cause=feed&amp;repo=gentoo"', feeds)
         self.assertIn('href="/issues?cause=feed&amp;exclude_repo=gentoo"', feeds)
         self.assertNotIn("local-kit", feeds)
         selected = sidebar("repo=gentoo&source=internal")
-        self.assertIn('aria-current="page">gentoo', selected)
+        self.assertIn('aria-current="page"><span class="value" title="gentoo">gentoo', selected)
         self.assertIn("local-kit", selected)
         self.assertIn('href="/issues?source=internal">All overlays', selected)
-        self.assertNotIn("gentoo ·", sidebar("exclude_repo=gentoo"))
+        self.assertNotIn("gentoo</span>", sidebar("exclude_repo=gentoo"))
 
     def test_issue_filters(self):
         reports = fetch("/issues?repo=local-kit&cause=keyword-conflict&outcome=partial&kind=invalid")[0]

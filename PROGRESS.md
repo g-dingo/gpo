@@ -201,3 +201,7 @@ Reproduced the maintainer-and-proxy KeyError in 0.10.49 with the metadata schema
 ### Issues overlay sidebar
 
 Added overlay selection and exclusion links with counts ordered by frequency. Counts follow the other filters and keep alternative overlays visible when one is selected. Both native tests and all 32 HTTP smoke tests passed.
+
+### Shared filter styling
+
+Issues and News share the Packages filter panel, mobile toggle and expandable overlay list. Maintenance uses the compact filter rows on Issues and Overlays. Both native tests, DOM checks and 33 HTTP tests passed.
