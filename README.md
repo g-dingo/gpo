@@ -84,6 +84,47 @@ GPO_REPOS="gentoo guru steam-overlay wayland-desktop"
 
 Gentoo is always included. Include any additional masters that your overlays need. To request all registered repositories, including optional rsync sources, set `GPO_REPOS=all` and `GPO_RSYNC=1`. A full sync may need substantially more disk space, memory and bandwidth.
 
+### Benchmark full Git history compression
+
+Run from the checkout when bandwidth, disk and CPU are available.
+
+```sh
+python3 scripts/benchmark_history.py
+```
+
+Install Python 3, Git, zstd, xz, plzip and zpaq on the host. The script runs
+`gpo-sync` through the usual job wrapper, preferring `build/gpo-sync` then
+`PATH`. Otherwise it builds and runs the Compose sync service in a separate
+project. A native installation also needs the normal sync transport tools.
+It requests all registered and custom overlays, including rsync sources,
+with history and keep-going enabled. Only successful Git checkouts count
+towards the Git cache estimate. Check the printed failures and exclusions.
+
+Allow space for a separate sync plus temporary files for the largest
+repository. A previous full sync used about 13 GiB before scratch space.
+Each checkout is processed separately. The normal mode bundles all refs.
+The store mode repacks a disposable mirror with Git compression disabled
+before bundling. Both verify the bundle against an empty repository and
+compare refs, then test each compressor with one thread and compare the
+decompressed bytes. ZPAQ 511 can require substantial RAM and hours of CPU.
+
+All output stays under `tmp/history-benchmark/`. See `summary.csv` for total
+bytes and timings and `results.csv` for individual measurements. Compare
+totals only when the verified count equals the Git repository count.
+Checkpoints are saved after each successful comparison. The script removes
+temporary archives and keeps the synced checkouts. These measurements cover
+reachable Git history only. They exclude working trees and GPO state files.
+
+```sh
+# Continue after interruption without synchronizing again
+python3 scripts/benchmark_history.py --resume
+# Or start with a smaller comparison before running the rest with --resume
+python3 scripts/benchmark_history.py --modes store --methods zstd3 zstd22 xz9e plzip9
+```
+
+A new sync reuses measurements for unchanged Git refs. To retest with new
+compressor versions, move the checkpoints directory aside before resuming.
+
 ### Index overlays outside Layman
 
 Edit `custom-overlays.json` in the project root. Add one object for each overlay.

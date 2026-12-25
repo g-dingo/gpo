@@ -296,3 +296,12 @@ Directory links, breadcrumbs and sitemap entries now support category names
 without hyphens. Reserved names use /browse/category/<name>. Verified /any
 and /browse/category/about against a temporary Typesense fixture including
 canonical tags and sitemap membership. Both C++ tests and 36 HTTP tests passed.
+
+### Full-history compression benchmark
+
+Added scripts/benchmark_history.py for a separate all-overlay gpo-sync run
+and resumable, verified Git bundle comparisons. Native fixture runs covered
+both Git object formats, two bundle modes and seven compression settings.
+On the 85,331-object stefantalpalaru sample, single-thread plzip -9 produced
+19,692,093 bytes from the regular bundle and 8,112,429 after repacking with
+Git compression disabled. A full production run remains unmeasured.
