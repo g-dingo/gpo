@@ -280,7 +280,7 @@ details:not([open])>summary .icon:last-child:not(:first-child),.filters details:
 .row:hover h3 a{color:var(--purple)}
 .version{display:inline-block;background:var(--pale);color:#6745c3;font-size:12px;font-weight:500;letter-spacing:0;border-radius:5px;padding:3px 7px;overflow-wrap:anywhere}
 .primary p,.entry p{color:var(--muted);font-size:14px;line-height:1.45;margin-top:5px}
-.primary p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:where(.row) .primary p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta{display:grid;justify-items:end;gap:5px;text-align:right;max-width:38%;font-size:13px;min-width:0}
 .origin{display:flex;flex-wrap:wrap;gap:3px 12px;justify-content:end;align-items:center;min-width:0}
 .origin .out{font-size:12px;color:var(--purple);font-weight:500;gap:2px}

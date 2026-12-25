@@ -177,7 +177,7 @@ string layout(const string& active, const string& title, const string& content, 
     }
     return R"(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>)" +
            escape(title) + R"( · Portage Index</title>)" + metadata +
-           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=3"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
+           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=4"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
            R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
