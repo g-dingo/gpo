@@ -324,7 +324,9 @@ void html() {
     data.found = 600;
     data.items[0].last_updated = page.now + 3600;
     auto paged = render(page, data, {}).body;
-    for (int i : {1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 30})
+    check(paged.contains(R"(<span aria-current="page">11</span>)") && !paged.contains(">11</a>"),
+          "current page is marked without a link");
+    for (int i : {1, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 30})
         check(paged.contains(">" + std::to_string(i) + "</a>"),
               "pager endpoint or neighbour " + std::to_string(i));
     check(paged.contains("Previous") && paged.contains("Next") && paged.contains("page=16&amp;repo=guru"),

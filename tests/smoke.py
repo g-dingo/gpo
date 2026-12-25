@@ -348,7 +348,7 @@ class IndexTests(unittest.TestCase):
             self.assertIn('class="tile nf-editor" aria-hidden="true"', page)
             policy = headers["Content-Security-Policy"]
             self.assertIn("font-src 'self'", [rule.strip() for rule in policy.split(";")])
-        css = fetch("/style.css?v=4")[0]
+        css = fetch("/style.css?v=5")[0]
         for path in ("/icons.woff2?v=3", "/color.woff2"):
             self.assertIn(f'url("{path}")', css)
             with urlopen(BASE + path, timeout=15) as response:

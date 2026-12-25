@@ -177,7 +177,7 @@ string layout(const string& active, const string& title, const string& content, 
     }
     return R"(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>)" +
            escape(title) + R"( · Portage Index</title>)" + metadata +
-           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=4"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
+           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=5"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
            R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
@@ -254,24 +254,25 @@ string pager(const Plan& p, int total) {
     int pages = std::max(1, (total + p.limit - 1) / p.limit);
     if (pages == 1 && p.page == 1)
         return "";
-    auto page_link = [&](int n, const string& label, bool numbered = false) {
-        return "<a href=\"" + change(p, "page", n > 1 ? std::to_string(n) : "") + "\"" +
-               (numbered && p.page == n ? " aria-current=\"page\"" : "") + ">" + label + "</a>";
+    auto page_link = [&](int n, const string& label) {
+        if (p.page == n)
+            return "<span aria-current=\"page\">" + label + "</span>";
+        return "<a href=\"" + change(p, "page", n > 1 ? std::to_string(n) : "") + "\">" + label + "</a>";
     };
     string out = "<nav aria-label=\"Pages\" class=\"pager\">";
     out += p.page > 1 ? page_link(std::min(pages, p.page - 1), "Previous")
                       : "<span aria-disabled=\"true\">Previous</span>";
     const int center = std::min(pages, p.page);
     const int first = std::max(2, center - 5), last = std::min(pages - 1, center + 5);
-    out += page_link(1, "1", true);
+    out += page_link(1, "1");
     if (first > 2)
         out += "<span>…</span>";
     for (int i = first; i <= last; ++i)
-        out += page_link(i, std::to_string(i), true);
+        out += page_link(i, std::to_string(i));
     if (last < pages - 1)
         out += "<span>…</span>";
     if (pages > 1)
-        out += page_link(pages, std::to_string(pages), true);
+        out += page_link(pages, std::to_string(pages));
     out += p.page < pages ? page_link(p.page + 1, "Next") : "<span aria-disabled=\"true\">Next</span>";
     return out + "</nav>";
 }
