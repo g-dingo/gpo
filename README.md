@@ -290,7 +290,9 @@ For a public deployment, set `GPO_PUBLIC_URL=https://packages.example.org` in `.
 
 `/robots.txt` advertises the sitemap and allows crawlers to read the indexing instructions on each page. The main directories, category pages and package pages have descriptions and canonical links. Every URL containing `?`, including searches, sorting, filters and pagination, returns `X-Robots-Tag: noindex, follow`. HTML also contains a matching robots meta tag. Issues, raw ebuilds, downloads, JSON responses and errors are excluded from indexing. These rules do not restrict access.
 
-`/sitemap.xml` lists each package once across all versions and overlays. The first request after a Typesense alias change rebuilds the cached XML from an export of just the `atom` field. A failed publication keeps the previous collection active. If the sitemap would exceed 50,000 URLs or 50 MiB, the root document becomes an index of numbered sitemap files.
+Categories use direct paths such as `/acct-group` and `/any`. A name that collides with a site route or asset uses a reserved path such as `/browse/category/about`. The category directory, package breadcrumbs and sitemap share these URLs. Search filters such as `/?category=any` remain available.
+
+`/sitemap.xml` lists each category and package once across all versions and overlays. The first request after a Typesense alias change rebuilds the cached XML from an export of just the `atom` field. A failed publication keeps the previous collection active. If the sitemap would exceed 50,000 URLs or 50 MiB, the root document becomes an index of numbered sitemap files.
 
 ### Live search and concurrency
 

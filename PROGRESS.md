@@ -289,3 +289,10 @@ Added reverse directions for name, first appearance, update date and relevance.
 Verified both C++ tests, 36 HTTP tests and nine QA tests. A local jsdom run
 exercised page navigation, sorting, Back, Forward and typing after sorting
 against the fixture server. No interactive browser or w3m run.
+
+### Consistent category URLs
+
+Directory links, breadcrumbs and sitemap entries now support category names
+without hyphens. Reserved names use /browse/category/<name>. Verified /any
+and /browse/category/about against a temporary Typesense fixture including
+canonical tags and sitemap membership. Both C++ tests and 36 HTTP tests passed.

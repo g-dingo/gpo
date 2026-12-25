@@ -112,6 +112,19 @@ void seo() {
     check(plan("/?", "demo").has_query && !plan("/dev-cpp/foo++", "demo").has_query,
           "distinguish query strings from implicit filters");
     check(plan("/virtual", "demo").category_path == "/virtual", "virtual category URL");
+    for (const string name : {"any", "acct-group", "pentoo", "about", "news", "style.css", "sitemap-1.xml"}) {
+        const auto path = category_path(name);
+        const auto category = plan(path, "demo");
+        check(category.category_path == path && param(category.args, "category") == name && category.grouped,
+              "category URL round trip " + name);
+    }
+    check(category_path("any") == "/any" && category_path("acct-group") == "/acct-group" &&
+              category_path("news") == "/browse/category/news" && plan("/news", "demo").directory == "news",
+          "category routes preserve site navigation");
+    rejected([] { plan("/browse/category/any", "demo"); }, "no duplicate category URL");
+    const auto categories = sitemap_pages(origin, "{\"atom\":\"any/foo\"}\n{\"atom\":\"news/foo\"}\n");
+    check(categories.at(0).contains(origin + "/any</loc>") &&
+              categories.at(0).contains(origin + "/browse/category/news</loc>"), "category sitemap links");
     string rows = "{\"atom\":\"dev-cpp/foo++\"}\n{\"atom\":\"dev-cpp/foo++\"}\n";
     auto pages = sitemap_pages(origin, rows);
     const auto& xml = pages.at(0);
@@ -277,8 +290,10 @@ void diagnostics() {
 void html() {
     Data categories;
     categories.facets["category"] = {{"dev-rust", 1}, {"games-racing", 1}, {"games-custom", 1},
-                                     {"Slicer-CLI", 1}, {"unknown-overlay", 1}};
+                                     {"Slicer-CLI", 1}, {"unknown-overlay", 1}, {"any", 1}, {"news", 1}};
     const auto directory = render(plan("/browse", "demo"), categories, {}).body;
+    check(directory.contains("href=\"/any\"") && directory.contains("href=\"/browse/category/news\"") &&
+              !directory.contains("?category=any"), "directory uses canonical category links");
     for (const string glyph : {"rust", "flag-checkered", "gamepad", "medkit", "box"})
         check(directory.contains("tile nf-" + glyph + "\""), "category icon " + glyph);
 

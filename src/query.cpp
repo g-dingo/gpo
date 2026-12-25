@@ -172,11 +172,19 @@ static bool component(const string& s) {
                return std::isalnum(c) || c == '+' || c == '-' || c == '_' || c == '.';
            });
 }
+// A three-component fallback cannot collide with a category/package URL.
+static constexpr string_view category_prefix = "/browse/category/";
+
 string category_path(const string& category) {
-    // The top-level directory names are reserved for site navigation.
-    if (!component(category) || (!category.contains('-') && category != "virtual"))
+    if (!component(category))
         return {};
-    return "/" + encode(category);
+    static constexpr string_view reserved[] = {
+        "about", "browse", "glsa", "healthz", "issues", "news", "newest", "overlays", "use",
+        "blocks.svg", "color.woff2", "favicon.svg", "icons.woff2", "robots.txt", "search.js",
+        "sitemap.xml", "style.css"};
+    const bool collision = std::ranges::find(reserved, category) != std::end(reserved) ||
+                           (category.starts_with("sitemap-") && category.ends_with(".xml"));
+    return (collision ? string(category_prefix) : "/") + encode(category);
 }
 
 bool valid_atom(const string& s) {
@@ -462,10 +470,12 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
         p.args.emplace("atom", key);
         p.limit = 50;
     } else if (p.path != "/" && p.path != "/api/search") {
-        p.category_path = category_path(p.path.substr(1));
-        if (!p.api && !p.category_path.empty()) {
+        const bool prefixed = p.path.starts_with(category_prefix);
+        auto category = p.path.substr(prefixed ? category_prefix.size() : 1);
+        p.category_path = category_path(category);
+        if (!p.api && !p.category_path.empty() && prefixed == p.category_path.starts_with(category_prefix)) {
             p.args.erase("category");
-            p.args.emplace("category", p.path.substr(1));
+            p.args.emplace("category", category);
             p.path = "/";
         } else
             return std::unexpected(ClientError(404, "Page not found."));
