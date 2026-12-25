@@ -3,6 +3,7 @@
 <repositories version="1.0">
   <repo quality="core" status="official">
     <name>gentoo</name>
+    <owner><name>Test Owner</name><email>maintainer@example.org</email></owner>
     <description>Test master</description>
     <homepage>https://example.org/retired</homepage>
     <source type="git">https://example.org/retired.git</source>
@@ -17,6 +18,7 @@
   </repo>
   <repo status="unofficial">
     <name>unselected</name>
+    <feed>http://127.0.0.1:9/skipped-feed</feed>
     <source type="git">https://example.org/unselected.git</source>
   </repo>
 </repositories>

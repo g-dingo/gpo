@@ -4,6 +4,8 @@ A Gentoo package and overlay browser inspired by [GPO](https://gpo.zugaina.org/)
 
 ## Run with Docker Compose
 
+For a release build, use `sh scripts/build.sh` followed by `docker compose up -d --no-build`. This embeds the current Git commit date and revision in the footer. Native CMake builds read the revision at configure time. A standalone Docker build without those arguments shows the build date and project link.
+
 Use Docker with Linux containers and the Compose plugin. From this directory, run
 
 ```sh
@@ -11,7 +13,7 @@ docker compose up --build -d
 docker compose logs -f sync scan index
 ```
 
-Open [Portage Index](http://127.0.0.1:8080/) after the first import. Check [service health](http://127.0.0.1:8080/healthz) or run `docker compose ps -a`. The three one-shot services `sync`, `scan` and `index` exit successfully. The `web` and `typesense` services keep running. Only the web port is published, on loopback by default.
+Open [Portage Index](http://127.0.0.1:8080/) after the first import. Check [service health](http://127.0.0.1:8080/healthz) or run `docker compose ps -a`. The startup jobs `sync`, `scan` and `index` exit successfully. The `web` and `typesense` services keep running. Offline QA runs separately after import. Follow it with `docker compose logs -f qa-offline`. Only the web port is published, on loopback by default.
 
 The first run makes full Git clones of Gentoo and GURU and builds a new Typesense collection. Allow extra time, bandwidth and disk space for the initial clones. Generated sync mirrors can require a second checkout to recover upstream dates. Later runs fetch changes and reuse local history.
 
@@ -20,7 +22,7 @@ Keep your volumes, `.env` and `custom-overlays.json`. Run `docker compose up --b
 
 ## Packages and news
 
-[Packages](http://127.0.0.1:8080/) and searches default to **First appearance**. Each `category/name` gets the earliest known date for any of its versions across all indexed overlays. The most recently introduced packages appear first. Adding another version or applying an overlay filter keeps the original package date. A package that moves to another category gets a new identity.
+[Packages](http://127.0.0.1:8080/) defaults to **First appearance** when browsing. Text searches default to **Relevance**, with exact package names first. Paste a versioned atom such as `media-libs/gst-plugins-base-1.28.10::gentoo` to match that ebuild. Existing installations need to rerun the index job once to index the version field. Each `category/name` gets the earliest known date for any of its versions across all indexed overlays. The most recently introduced packages appear first. Adding another version or applying an overlay filter keeps the original package date. A package that moves to another category gets a new identity.
 
 The number next to the heading counts matching packages. The second count covers all ebuilds in the published index, including partial records. Each row shows **First seen** and **Last updated**. [Sort by Last updated](http://127.0.0.1:8080/?sort=updated) to see the newest addition or edit to any current ebuild for that package. Both dates stay the same when you filter by overlay.
 
@@ -28,13 +30,17 @@ The scanner includes deleted versions from available Git and Mercurial history w
 
 The footer links to [About](http://127.0.0.1:8080/about) and shows two UTC timestamps. **Web started** records the start of the current web process. **Last indexed** records the last successful Typesense import. The indexer saves that timestamp in the validated collection before publishing it. A rejected import leaves the previous time in place. If no timestamp is available, the footer shows **Unavailable**.
 
-On [search results](http://127.0.0.1:8080/?q=cmake), the overlay name filters the index. The adjacent **Repository** link opens the repository in a new tab. All arrow links, including the Layman registry shortcut, request a new tab. On a [package page](http://127.0.0.1:8080/llvm-core/clang), select a version row to reveal its metadata, dependencies, source and download links. The overlay name in the version atom opens the external repository. Expand the row for **All packages in** that overlay.
+Package rows show up to two matching overlays ordered by the most recently modified matching ebuild. Hover over or focus +N for the other names. On [search results](http://127.0.0.1:8080/?q=cmake), the overlay name filters the index. The adjacent **Links** shortcut opens the expanded overlay entry. All arrow links, including the Layman registry shortcut, request a new tab. With JavaScript, packages with one or two ebuilds expand automatically. Copy buttons preserve code text and offer manual selection when clipboard access fails. Expanding More combines filter choices in one scrollable list with popular options first. On a [package page](http://127.0.0.1:8080/llvm-core/clang), select a version row to reveal its metadata, dependencies, source and download links. The overlay name in the version atom opens the overlay entry. Expand the row for **All packages in** that overlay.
 
-[Repository news](http://127.0.0.1:8080/news) combines `metadata/news` from the selected checkouts, sorted by posting date. Each item appears once per overlay. The reader prefers English and falls back to another readable translation. Select an overlay name to filter the feed, or open [gentoo-zh news](http://127.0.0.1:8080/news?repo=gentoo-zh) after adding `gentoo-zh` to `GPO_REPOS`. [GLSAs](http://127.0.0.1:8080/glsa) come from Gentoo. Each package lists affected versions in red and unaffected versions in green when the advisory provides them. The labels include architecture, slot and revision restrictions where applicable. You can also search by version.
+[Overlays' news](http://127.0.0.1:8080/news) combines `metadata/news` from the selected checkouts, sorted by posting date. A normal refresh also imports the [Gentoo news archive](https://github.com/gentoo/gentoo-news). Set `GPO_NEWS_URL` to an alternate public Git URL or `off`. With a custom registry (`GPO_XML`), set the URL explicitly to enable archive downloads. On failure the previous usable archive is retained and marked stale. Each item appears once per overlay. Open the title for translations, attribution and applicability conditions. The reader prefers English and falls back to another readable translation. Select an overlay name to filter the feed, or open [gentoo-zh news](http://127.0.0.1:8080/news?repo=gentoo-zh) after adding `gentoo-zh` to `GPO_REPOS`.
+
+[GLSAs](http://127.0.0.1:8080/glsa) come from [Gentoo’s advisory archive](https://gitweb.gentoo.org/data/glsa.git/) and the Gentoo checkout. Sync merges by advisory ID, preferring the dedicated archive. A failed download uses the previous successful snapshot and displays a warning. Set `GPO_GLSA_URL` to an alternate Git URL or `off` to use only the checkout. With `GPO_XML`, set the archive URL explicitly to enable downloads. Each package lists affected versions in red and unaffected versions in green when the advisory provides them. The labels include architecture, slot and revision restrictions where applicable. You can also search by version.
+
+Package pages use each overlay’s `metadata.xml` for descriptions, maintainer contacts and local USE hints. The category and USE directories choose the most common description per language, with one vote per file. Global Gentoo USE descriptions take precedence. Expand **Translations** to read other languages.
 
 ### Combining and excluding filters
 
-On **Packages**, tick the box beside a category, overlay, USE flag or dependency to include it. Select **−** to exclude it. Active exclusions appear in red above the results. Click a filter chip to remove one value. **Reset** clears all filters and keeps the query and sort order. With JavaScript enabled, changes take effect automatically. **Reset** is the first chip when filters are active. Press Enter to submit an exact name. With JavaScript disabled, select any combination of checkboxes and press **Apply filters**.
+On **Packages**, tick the box beside a category, overlay, USE flag or dependency to include it. Select **−** to exclude it. Active exclusions appear in red above the results. Click a filter chip to remove one value. **Reset** clears all filters and keeps the query and sort order. With JavaScript enabled, changes take effect automatically. **Reset** is the first chip when filters are active. Press Enter to submit an exact name. JavaScript suggests names as you type. With a refreshed scan report, unknown filters return HTTP 400, while combinations of valid names can return zero matches. With JavaScript disabled, select any combination of checkboxes and press **Apply filters**.
 
 Each architecture has one clickable row. `amd64` and `arm64` come first. Click anywhere on a row or press Enter with the row focused. Each click advances one step and applies the change, including with JavaScript off. In `w3m`, focus the native button such as `[amd64]` and press Enter. The state beside it changes while the search, sort order and other filters are preserved.
 
@@ -50,7 +56,7 @@ Every required keyword must appear on the **same ebuild**. For example, [stable 
 
 To [find Pi-hole packages without the account entries](http://127.0.0.1:8080/?q=pihole&exclude_category=acct-user&exclude_category=acct-group), search for `pihole` and press **−** beside both `acct-user` and `acct-group`. If a value is missing from the list, open **Filter by name** and enter exact names separated by commas. The **Dependency** section takes `category/name` values.
 
-Exclusions apply to each ebuild before grouping. A package stays in the results if another ebuild matches all remaining criteria. Repository news and Issues keep their own exclusion controls. Categories, USE flags and Overlays link directly to the corresponding package search.
+Exclusions apply to each ebuild before grouping. A package stays in the results if another ebuild matches all remaining criteria. Overlays' news and Issues keep their own exclusion controls. Categories, USE flags and Overlays link directly to the corresponding package search.
 
 ## Overlays and settings
 
@@ -60,9 +66,9 @@ Every sync refreshes the Layman XML, merges the custom list, selects the request
 
 Each collapsed row shows one status per sync URL in registry order and one per feed when present. Expand the row for the actual feed links, source list and diagnostics. The web service displays the last sync snapshot. Opening a page makes no requests to overlay servers.
 
-For sync URLs, ✅ means a checkout succeeded or the endpoint answered an anonymous protocol check. Workers check alternate and unselected URLs with `git ls-remote` for HEAD, `hg identify`, `rsync --list-only` or CVS `rlog` on `profiles/repo_name`. These checks do not download another tree. ❌ means the checkout or check failed, timed out or uses an unsupported method. ⭕️ means the URL requires SSH and was skipped because sync is anonymous. No login is attempted. A dash means no result was recorded. A successful check alone cannot guarantee a complete checkout.
+For sync URLs, ✅ means a checkout succeeded or the endpoint answered an anonymous protocol check. Workers check alternate URLs of selected overlays with `git ls-remote` for HEAD, `hg identify`, `rsync --list-only` or CVS `rlog` on `profiles/repo_name`. These checks do not download another tree. ❌ means the checkout or check failed, timed out or uses an unsupported method. ⭕️ means the URL requires SSH and was skipped because sync is anonymous. No login is attempted. A dash means no result was recorded. A successful check alone cannot guarantee a complete checkout.
 
-For feeds, ✅ means the response contained RSS or Atom XML. ❌ indicates a failure. The diagnostic appears inside the expanded row and on [Issues](http://127.0.0.1:8080/issues?cause=feed). A feed failure does not block indexing. Workers check registered feeds even for unselected overlays, follow up to five redirects and read at most 4 MiB per feed. Each destination must resolve to a public address. For local tests a loopback registry can serve feeds on its own origin. Both source and feed checks respect `GPO_JOBS`.
+For feeds, ✅ means the response contained RSS or Atom XML. ❌ indicates a failure. The diagnostic appears inside the expanded row and on [Issues](http://127.0.0.1:8080/issues?cause=feed). A feed failure does not block indexing. Workers check feeds of selected overlays, follow up to five redirects and read at most 4 MiB per feed. Each destination must resolve to a public address. For local tests a loopback registry can serve feeds on its own origin. Both source and feed checks respect `GPO_JOBS`.
 
 Each C++ worker takes one overlay from a shared queue. It tries all usable anonymous Git URLs before falling back to another transport, even if rsync is listed first. A reusable full Git clone takes priority, followed by GitHub HTTPS, other HTTPS Git mirrors, then HTTP Git and `git://`. Ties follow registry order. Mercurial, CVS and optionally rsync are fallback checkouts. Once a Git URL works, the worker only probes the remaining URLs. The worker stops at the first viable checkout and records both the original source and the public repository URL. With keep-going enabled, a failed download can fall back to the last usable managed checkout.
 
@@ -80,18 +86,24 @@ Gentoo is always included. Include any additional masters that your overlays nee
 
 ### Index overlays outside Layman
 
-Edit `custom-overlays.json` in the project root. It starts as an empty JSON array (`[]`). Replace the example values below with the overlay's `profiles/repo_name` and public clone URL.
+Edit `custom-overlays.json` in the project root. Add one object for each overlay.
+Use its `profiles/repo_name` and one or more public checkout URLs.
 
 ```json
 [
   {
     "name": "my-overlay",
-    "url": "https://github.com/OWNER/REPOSITORY.git"
+    "url_sync": [{"type": "git", "url": "https://github.com/OWNER/REPOSITORY.git"}],
+    "url_homepage": "https://github.com/OWNER/REPOSITORY",
+    "url_feed": "https://github.com/OWNER/REPOSITORY/commits/main.atom",
+    "owners": [{"name": "Maintainer", "nickname": "owner", "emails": ["maintainer@example.org"]}]
   }
 ]
 ```
 
-Use one object per overlay. Add `"feeds": ["https://example.org/commits.atom"]` to list public RSS or Atom URLs. These URLs appear on the website, so omit private tokens and credentials. The optional fields `description` and `homepage` are public. Use a URL without passwords, query strings or fragments. The default type is Git, except that a `rsync://` URL selects rsync. Set `GPO_RSYNC=1` for rsync sources. The following examples show the other formats. Substitute real names and URLs before enabling them.
+Each sync source can specify its own transport and CVS module. The default type is Git, except for rsync URLs. Set `GPO_RSYNC=1` for rsync. Homepage, feed, description and owner details are optional. Each owner can provide a single `nickname`, a list such as `"nicknames": ["owner", "alias"]`, or both. Homepage URLs require an explicit HTTP or HTTPS scheme. Expanded overlay entries show the public definition with inline checks and linked owner emails. Copy omits the annotations. Overlay URLs appear verbatim in definitions and sync logs. Use public values only and omit credentials.
+
+For a single source, you can also use the shorter `url` form. The following examples show the other formats. Substitute real names and URLs before enabling them.
 
 ```json
 [
@@ -105,7 +117,7 @@ Use one object per overlay. Add `"feeds": ["https://example.org/commits.atom"]` 
 
 Mercurial also accepts `"type": "hg"`. For anonymous CVS pserver the Layman shorthand `anonymous@host:/root/module` uses the last component as the module. Specify `module` separately for a nested path. A CVS root is a checkout address, so supplying `homepage` gives readers a browser link.
 
-Every entry is automatically included alongside `GPO_REPOS`, including the default selection and `all`. You can leave `GPO_REPOS` unchanged. If a custom overlay needs a master other than Gentoo, include that master in `GPO_REPOS` or in the custom file. A duplicate name within the file or a collision with Layman stops the refresh before any checkout changes. The previous index stays available.
+Select custom overlays by name in `GPO_REPOS`, for example `GPO_REPOS="guru my-overlay"`. Include any additional masters too. `GPO_REPOS=all` selects both Layman and custom overlays. Gentoo stays selected automatically. Other unselected overlays remain listed. A duplicate name within the file or a collision with Layman stops the refresh before any checkout changes. The previous index stays available.
 
 **Use trusted overlays for metadata generation.** HTTP, `git://`, anonymous CVS and rsync do not authenticate the content in transit. In automatic mode these checkouts and overlays inheriting their eclasses use cached metadata and static parsing. Force `GPO_GENERATE=0` to keep every overlay in this mode. Explicit `GPO_GENERATE=1` enables execution even for sources using plaintext transports.
 
@@ -131,7 +143,7 @@ Switches accept `0`/`1`, `false`/`true`, `no`/`yes` or `off`/`on`, regardless of
 | `GPO_JOBS` | `4` | Sync `--jobs` sets concurrent overlay workers, from 1 to 16 |
 | `GPO_SCAN_JOBS` | `4` | Scan `--jobs` sets parser threads per overlay, from 1 to 16 |
 | `GPO_SYNC_TIMEOUT` | `900` | Sync `--sync-timeout` sets the limit per network transfer, including Git clones and updates |
-| `GPO_CHECK_TIMEOUT` | `15` | Sync `--check-timeout` limits each alternate or unselected URL check |
+| `GPO_CHECK_TIMEOUT` | `15` | Sync `--check-timeout` limits each alternate URL check |
 | `GPO_FEED_TIMEOUT` | `15` | Sync `--feed-timeout` limits each feed check, including redirects |
 | `GPO_CONNECT_TIMEOUT` | `45` | Sync `--connect-timeout` sets the Beast and rsync connection timeout |
 | `GPO_STALL_TIMEOUT` | `240` | Sync `--stall-timeout` sets the Git low-speed window below 100 bytes/s and the rsync inactivity timeout |
@@ -155,7 +167,7 @@ Generating metadata can execute ebuild and eclass code. Enable it only for repos
 
 ## Manual and daily refresh
 
-Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
+Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. The script waits for offline QA after restarting web and holds the refresh lock throughout. Network QA then runs and contributes findings to the next snapshot. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
 
 ```sh
 GPO_REPOS=all GPO_GENERATE=0 GPO_RSYNC=1 sh scripts/refresh.sh
@@ -169,7 +181,7 @@ For an optional daily refresh at 03:00 in the host's local time, add this entry 
 
 No schedule is enabled by default. On Linux hosts with `flock` the script rejects overlapping manual and scheduled runs. On other hosts run a single publisher at a time. This setup keeps Docker control on the host and requires no Docker socket mount.
 
-Compose `annotations` carry metadata. Docker also offers [experimental scheduled jobs](https://docs.docker.com/reference/compose-file/jobs/) in Compose 5.8+ with Engine 29.10+ and the jobs extension enabled. The engine [ignores job dependencies for scheduled runs](https://docs.docker.com/reference/compose-file/workload-spec/#depends_on). Scheduling the existing script preserves ordering and isolation for all three stages.
+Compose `annotations` carry metadata. Docker also offers [experimental scheduled jobs](https://docs.docker.com/reference/compose-file/jobs/) in Compose 5.8+ with Engine 29.10+ and the jobs extension enabled. The engine [ignores job dependencies for scheduled runs](https://docs.docker.com/reference/compose-file/workload-spec/#depends_on). Scheduling the existing script preserves ordering and isolation for the refresh stages.
 
 ## Package and ebuild dates
 
@@ -196,7 +208,7 @@ If an upstream is unreachable, the scanner can still use previously recorded dat
 
 ## Public scan report
 
-[Issues](http://127.0.0.1:8080/issues) shows the most recently published scan. Combine text search and overlay selection with **Issue type**, **Cause** and **Outcome**. Counts reflect the other active filters. Click a cause to focus on it or **−** to hide it. For example, [hide missing caches](http://127.0.0.1:8080/issues?exclude_cause=missing-cache), [show only skipped entries](http://127.0.0.1:8080/issues?outcome=skipped) or [inspect conflicting keywords](http://127.0.0.1:8080/issues?cause=keyword-conflict). The report lists each issue even when the operator log limits repeated messages.
+[Issues](http://127.0.0.1:8080/issues) shows the most recently published scan. Combine text search and overlay selection with **Issue type**, **Source**, **Maintenance**, **Cause** and **Outcome**. Counts reflect the other active filters. Click a cause to focus on it or **−** to hide it. For example, [hide missing caches](http://127.0.0.1:8080/issues?exclude_cause=missing-cache), [show only skipped entries](http://127.0.0.1:8080/issues?outcome=skipped) or [inspect conflicting keywords](http://127.0.0.1:8080/issues?cause=keyword-conflict). The report lists each issue even when the operator log limits repeated messages.
 
 When an ebuild lists different states of one architecture, the scanner records one **Conflicting KEYWORDS** issue for that architecture. It marks the version and preserves its declared states. Repeating an identical keyword is harmless. An ebuild with two conflicting architectures produces two issues.
 
@@ -223,7 +235,9 @@ docker compose exec web tail -F /logs/logs.txt
 
 Each completed HTTP exchange records the UTC timestamp, peer address, method, path, recognized search parameters, status, response body size and elapsed microseconds. The logger omits headers and unknown query parameters. Access logs include search terms and IP addresses. Keep them private. The public Issues page reads only the published scanner report.
 
-For a native run, set `GPO_LOG_FILE` to a writable file path. The default is `logs.txt` in the working directory. Following [Quill's example](https://github.com/odygrd/quill/tree/v13.1.0/examples/recommended_usage), the `gpo_logging` static library owns backend and sink setup. Its public header `gpo/log.hpp` exposes the global logger and the `QUILL_LOG_*` macros. Only the web server starts this logger.
+For a native run, set `GPO_LOG_FILE` to a writable file path. The default is `logs.txt` in the working directory. Following [Quill's example](https://github.com/odygrd/quill/tree/v13.1.0/examples/recommended_usage), the `gpo_logging` static library owns backend and sink setup. Its public header `gpo/log.hpp` exposes the global logger and the `QUILL_LOG_*` macros. All three C++ services use it. Sync and index log to stderr. Web also writes the rotating file. Set `GPO_LOG_LEVEL` (default `info`) or override it with `GPO_SYNC_LOG_LEVEL`, `GPO_INDEX_LOG_LEVEL` or `GPO_WEB_LOG_LEVEL`. Accepted levels are `trace_l3`, `trace_l2`, `trace_l1`, `debug`, `info`, `notice`, `warning`, `error`, `critical` and `none`. At info level sync distinguishes checkout attempts, fallback probes, retries, failures and elapsed times. The repository list stays on stdout.
+
+Set `GPO_SYNC_LOG_LEVEL=trace_l2` to trace subprocess pipe reads. Loggers such as `sync.git clone` and `sync.hg log` include the process ID, stream, byte count and read status. Pipe contents are omitted. Normal command failures, timeouts and pipe errors use explicit results. Exception diagnostics include the exception message and stacktrace on stderr, even when the error is also collected for Issues.
 
 ## Services and endpoints
 
@@ -231,6 +245,7 @@ For a native run, set `GPO_LOG_FILE` to a writable file path. The default is `lo
 |---|---|
 | `sync` | C++23 `gpo-sync` reads the registry, checks sync URLs and feeds, fetches trees and reads local history, and extracts USE descriptions, overlay news and Gentoo GLSAs |
 | `scan` | Rust `gpo-scan` uses pkgcraft 0.0.31, computes Gentoo version ordering and writes `packages.jsonl` and `packages.issues.json` |
+| `qa-offline` | Runs offline pkgcheck after import and publishes findings for the live snapshot |
 | `index` | C++23 imports into a new collection, checks every result and document count, then switches the `GPO_COLLECTION` alias. The job publishes `issues.json` after a successful import |
 | `web` | C++23, Boost.Asio, Beast and Corral handle connections, timeouts and shutdown. Glaze maps JSON to reflected structs and Quill records web requests |
 | `typesense` | Typesense 30.2 stores one document per repository and ebuild version on the internal network |
@@ -253,7 +268,7 @@ For a native run, set `GPO_LOG_FILE` to a writable file path. The default is `lo
 | `/healthz` | Active collection status and ebuild count |
 | `/robots.txt`, `/sitemap.xml` | Crawler rules and canonical URLs from the published collection |
 
-Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. The default is `sort=first_seen` for both HTML and `/api/search`. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
+Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. HTML and `/api/search` default to `sort=relevance` with a search term and `sort=first_seen` otherwise. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
 
 The same filter syntax works on `/` and `/api/search`. Repeat a filter parameter or separate values with commas. Duplicate selections count once. Up to 48 distinct filter values fit in a request, subject to the 4,096-byte request target limit. If the same value is both included and excluded, the exclusion takes precedence.
 
@@ -321,7 +336,9 @@ You can also scan trusted local repositories directly with `gpo-scan --output ou
 
 ## Tests and GitHub Actions
 
-Run `python3 tests/compose.py` to check Compose interpolation, service overrides and the exact job arguments without a Docker daemon. `.github/workflows/ci.yml` runs this check, builds the image, runs CTest and Cargo tests, starts two synthetic repositories and a real Typesense instance, then checks the HTTP endpoints. The loopback suite in `tests/transports.py` runs the real clients against local Git, HTTP, Mercurial, CVS and rsync servers. It checks cancellation during TLS setup, pipe reads and process waits, cleanup of helpers, Git priority over other transports, sync URL probes, full clone reuse, generated mirrors, rewritten branches, fallback after an invalid revision, TLS verification, redirect limits, preserved file times and identical scan output with one and four parser threads. Run it natively with `python3 tests/transports.py` after putting the built executables on `PATH`. The fixture sync reads Gentoo from the test Layman XML and `local-kit` exclusively from a separate custom file. It uses local SHA-1 and SHA-256 repositories with fixed commit dates, a failed primary URL and an unavailable overlay. CI forces one cache miss to exercise eclass generation. The Rust suite creates local Git commits with fixed dates and tests shallow clones, edits, re-additions, merge commits, invalid metadata, symlinks and missing masters. The HTTP suite verifies all five architecture states, exclusions, issue causes and outcomes, filter retention, new-tab links, future-date ordering, live search responses, expandable diagnostics and versions, feed errors, overlay status filters, source selection, GLSA ranges, package dates and totals, repository links, news filters, partial records, escaping, source downloads, canonical links, sitemap contents, indexing directives and concurrent requests. CI checks the console and file access logs for status codes and accidental inclusion of a test secret. It verifies that a failed import preserves the active timestamp and that publishing another snapshot updates it while keeping the web startup time unchanged.
+The Docker build requires `cargo clippy --locked --all-targets --release -- -D warnings -W clippy::pedantic` to pass in `parser/`.
+
+Run `python3 tests/compose.py` to check Compose interpolation, service overrides and the exact job arguments without a Docker daemon. `.github/workflows/ci.yml` runs this check, builds the image, runs CTest and Cargo tests, starts two synthetic repositories and a real Typesense instance, then checks the HTTP endpoints. The loopback suite in `tests/transports.py` runs the real clients against local Git, HTTP, Mercurial, CVS and rsync servers. It checks cancellation during TLS setup, pipe reads and process waits, cleanup of helpers, Git priority over other transports, sync URL probes, full clone reuse, generated mirrors, rewritten branches, fallback after an invalid revision, TLS verification, redirect limits, preserved file times and identical scan output with one and four parser threads. The CVS fixture needs a build with `pserver` support. CI builds the runtime with `--build-arg GPO_CVS_SERVER=1` to enable the Gentoo `dev-vcs/cvs` server USE flag. Normal builds keep the profile default. Check that `cvs --version` reports `(client/server)`. Run the suite natively with `python3 tests/transports.py` after putting the built executables on `PATH`. The fixture sync reads Gentoo from the test Layman XML and `local-kit` exclusively from a separate custom file. It uses local SHA-1 and SHA-256 repositories with fixed commit dates, a failed primary URL and an unavailable overlay. CI forces one cache miss to exercise eclass generation. The Rust suite creates local Git commits with fixed dates and tests shallow clones, edits, re-additions, merge commits, invalid metadata, symlinks and missing masters. The HTTP suite verifies all five architecture states, exclusions, issue causes and outcomes, filter retention, new-tab links, future-date ordering, live search responses, expandable diagnostics and versions, feed errors, overlay status filters, source selection, GLSA ranges, package dates and totals, repository links, news filters, partial records, escaping, source downloads, canonical links, sitemap contents, indexing directives and concurrent requests. CI checks the console and file access logs for status codes and accidental inclusion of a test secret. It verifies that a failed import preserves the active timestamp and that publishing another snapshot updates it while keeping the web startup time unchanged.
 
 To run the fixture stack in a separate project, use a subshell so the settings do not affect your normal stack.
 
@@ -345,3 +362,113 @@ If the [metadata generation report](http://127.0.0.1:8080/issues?cause=generatio
 
 Portage Index is independent of Gentoo, GPO and the overlay maintainers. Ebuilds and repository metadata retain their upstream licenses.
 
+
+### Native diagnostics
+
+Optimized Linux builds enable compiler and standard library hardening by default. For local tests use a separate CMake build directory and pass `-DGPO_SANITIZE=ON` to enable AddressSanitizer and UndefinedBehaviorSanitizer. CI runs the `sanitizers` Docker build target and reports clang-tidy findings from the advisory `tidy` target. Run either locally with `docker build --target sanitizers .` or `docker build --target tidy .`.
+
+### Overlay maintenance
+
+“Probably unmaintained” means a calendar year has passed since the latest
+Git or Mercurial commit, or the newest regular file modification when no
+commit date is available. Unknown dates remain untagged. “Archived” is
+independent. Select both filters to require both tags.
+
+Only overlays selected by `GPO_REPOS`, including Gentoo, receive sync URL probes, feed checks and archive lookups. Unselected overlays stay listed with unchecked URLs.
+
+With the default registry, sync queries public GitHub, GitLab.com and
+Codeberg project APIs anonymously. No token is needed. Each host gets up
+to 40 requests per hour across normal refreshes. GitLab.com archive requests
+start at least one second apart within a sync. HTTP 429, HTTP 403 or zero
+remaining quota pauses that host immediately. Sync saves the cooldown in
+`archives.json`, respecting numeric `Retry-After` and `RateLimit-Reset` hints
+up to seven days, with a one-hour fallback. Other hosts continue normally.
+Successful responses are cached for seven days. Errors keep the last known
+status. Rate-limited projects become eligible after the cooldown, and other
+failures retry after a day. Initial coverage takes multiple
+refreshes. Explicit --xml registries skip these public lookups.
+
+### Offline package QA
+
+Compose defaults to `GPO_PKGCHECK=1` and `GPO_PKGCHECK_BACKGROUND=1`.
+After import, `web` can start alongside the low-priority, network-disabled
+`qa-offline` worker. This shortens time to first search on a single CPU.
+The full QA pass still takes CPU time. Issues shows a pending notice until
+the worker publishes the complete batch. Reload Issues to see the findings.
+The web process accepts only results tagged for its own snapshot.
+If the worker is interrupted, rerun `docker compose run --rm --no-deps qa-offline`.
+Set `GPO_PKGCHECK_BACKGROUND=0` to wait for offline checks before import.
+
+If pkgcheck crashes in `ManifestCollisionCheck` on a missing Manifest,
+the worker retries that checkout once within its original timeout, disabling
+only that check. Issues reports the coverage gap under Manifests. Ordinary
+package Manifest checks remain active.
+
+
+Each refresh runs the ordinary pkgcheck checks against each selected checkout,
+with one worker. Gentoo has a two-hour limit by default, configurable in
+seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other repositories have 30 minutes.
+The scan spools its temporary JSON on the output volume. A timeout and an
+external SIGKILL are reported separately in the logs and Issues.
+Both offline and network checks register the selected masters specified in
+`metadata/layout.conf`. Include required masters in `GPO_REPOS`, for example
+`GPO_REPOS="gentoo guru 2xsaiko"`. The report retains all severities
+and marks incomplete scans. Issue filters accept `source=pkgcheck`,
+`source=pkgcraft` and `source=internal`. Causes are counted per source.
+Selecting a cause sets both filters. For example, `source=pkgcheck&cause=qa-use`
+shows USE flag findings from pkgcheck. Cause exclusions apply across selected sources.
+Publication still follows a successful
+index update. No commit checks run.
+
+pkgcheck can evaluate ebuild metadata even when the Rust scanner uses cached
+data. Set `GPO_PKGCHECK=0` as well as `GPO_GENERATE=0` for static-only scans.
+
+### Hardened container build
+
+The application images target Linux amd64 with BuildKit. The Dockerfile pins
+Gentoo hardened OpenRC stage3 and the Portage tree by digest. Update them
+together. Portage prefers the official 23.0 x86-64 hardened binhost and can
+build missing packages from source. Allow extra time and disk space on cold
+builders, particularly for the optional clang-tidy target.
+
+GitHub Actions uses BuildKit layer caches with separate scopes for the
+application (`gpo-runtime`) and Gentoo LLVM (`gpo-llvm`). The first build
+after a cache miss may compile LLVM from source. The workflow saves the
+compiler before running clang-tidy. Source edits and changes to `.clang-tidy`
+reuse that compiler layer. Updating the pinned Portage tree, hardened base
+or compiler toolchain can trigger a rebuild. A cancelled compile cannot be
+resumed from a partial layer. Check the LLVM build log for `CACHED` on the
+`emerge` step. Cache exports are best effort and do not publish images.
+
+The runtime keeps
+Gentoo's system libraries and removes compiler helpers, headers and manuals.
+Typesense uses its upstream image.
+
+The release build runs CTest, Clippy and Rust tests. The final image runs
+startup probes as the service user. C++ exception traces go to stderr with
+throw-site frames where supported and a labeled catch-site fallback.
+
+### Network package QA
+
+By default, after publication the separate `qa-net` worker checks up to
+`GPO_QA_BATCH=256` packages per refresh, in groups of at most 32 packages.
+Each group targets every exact version including live versions for homepage,
+source and PyPI attestation checks. Package metadata URLs use a separate pass.
+The worker stops starting groups after ten minutes. Each of the two commands
+in a group can run for up to three minutes. The initial scan may take many
+refreshes. Set `GPO_PKGCHECK_NET=0` to skip this step and hide cached network
+findings. `GPO_PKGCHECK=0` disables both QA passes.
+
+The worker has read-only checkouts and snapshots, a separate cache volume,
+and an internal network shared with a forwarding proxy. The proxy accepts
+HTTP on port 80 and HTTPS tunnels on 443 to public IPv4 addresses. It spaces
+connections to each host and IP by at least a second. No proxy port is
+published. URLs requiring private networks, IPv6-only service or nonstandard
+ports may be unreachable. The worker has no search API key.
+
+The next regular scan imports cached results only when the package's versions,
+ebuild sources, homepages and metadata.xml still match. Changes enqueue fresh
+checks. Successful checks expire after 30 days. Transient errors retain the
+previous findings and their check dates for matching inputs. Failed attempts
+become eligible after a day. HTTP 429 stops further groups in the current pass.
+The report does not imply that every remote URL has been checked.

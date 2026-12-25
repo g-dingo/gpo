@@ -1,4 +1,6 @@
+#include <gpo/trace.hpp>
 #include "sync.hpp"
+#include <gpo/log.hpp>
 #include "codec.hpp"
 #include <boost/url.hpp>
 #include <pugixml.hpp>
@@ -99,7 +101,7 @@ Names cvs_command(const Source& source, const fs::path& stage) {
                 stage.filename().string(), module);
 }
 
-string browse(const Repository& entry, const Source& s) {
+string browse(const Overlay& entry, const Source& s) {
     if (!s.url.starts_with("https://") && !s.url.starts_with("http://"))
         return entry.homepage;
     constexpr string_view prefix = "https://anongit.gentoo.org/git/";
@@ -119,9 +121,15 @@ string browse(const Repository& entry, const Source& s) {
     return s.url;
 }
 
+struct CustomSource {
+    string type, url, module;
+};
 struct Custom {
     string name, url, description, homepage, type, module;
     Names feeds;
+    std::vector<CustomSource> url_sync;
+    string url_homepage, url_feed;
+    std::vector<OverlayOwner> owners;
 };
 
 Registry catalog(const string& xml, const fs::path& custom) {
@@ -134,6 +142,15 @@ Registry catalog(const string& xml, const fs::path& custom) {
         if (!component(name) || data.repos.contains(name))
             throw runtime_error("Invalid or duplicate overlay " + name);
         auto& entry = data.repos[name];
+        for (auto owner : node.children("owner"))
+            entry.owners.push_back({field(owner, "name"), field(owner, "email"), {}, {}, {}});
+        const auto offset = node.offset_debug();
+        if (offset > 0) {
+            const auto start = static_cast<size_t>(offset - 1);
+            const auto stop = xml.find("</repo>", start);
+            if (stop != string::npos)
+                entry.definition = xml.substr(start, stop + 7 - start);
+        }
         entry.official = string_view(node.attribute("status").value()) == "official";
         entry.homepage = field(node, "homepage");
         entry.description = field(node, "description");
@@ -158,9 +175,11 @@ Registry catalog(const string& xml, const fs::path& custom) {
             for (const auto& src : entry.sources)
                 if (src.type == "git" && src.url.starts_with(old)) {
                     auto path = src.url.substr(old.size());
-                    if (module_path(path))
+                    if (module_path(path)) {
                         entry.sources.insert(entry.sources.begin(),
                                              Source{"git", "https://anongit.gentoo.org/git/" + path, {}});
+                        entry.derived_https = true;
+                    }
                     break;
                 }
         }
@@ -169,29 +188,28 @@ Registry catalog(const string& xml, const fs::path& custom) {
         throw runtime_error("Empty Layman registry");
     if (custom.empty())
         return data;
-    std::vector<Custom> extra;
+    std::vector<glz::raw_json> extra;
     try {
-        extra = read_json<std::vector<Custom>, true>(read_file(custom));
+        extra = read_json<std::vector<glz::raw_json>, true>(read_file(custom));
     } catch (const std::exception&) {
+        gpo::log_exception();
         throw runtime_error("Cannot read custom overlays. Expected a JSON array with name and url.");
     }
-    for (const auto& row : extra) {
+    for (const auto& raw : extra) {
+        auto row = read_json<Custom, true>(raw.str);
+        if (!row.url.empty())
+            row.url_sync.insert(row.url_sync.begin(), CustomSource{row.type, row.url, row.module});
+        if (row.url_sync.empty())
+            throw runtime_error("Missing custom overlay URL");
+        if (row.homepage.empty())
+            row.homepage = row.url_homepage;
+        if (!row.url_feed.empty())
+            row.feeds.push_back(row.url_feed);
         if (!component(row.name) || row.name == "all" || row.name == "layman.xml" ||
             row.name == "registry.json")
             throw runtime_error("Invalid or reserved custom overlay name");
         if (data.repos.contains(row.name))
             throw runtime_error("Duplicate overlay " + row.name + " in the custom list or Layman");
-        string kind = row.type;
-        if (kind.empty())
-            kind = row.url.starts_with("rsync://") ? "rsync" : "git";
-        if (kind == "hg")
-            kind = "mercurial";
-        Source source{kind, row.url, row.module};
-        if (kind == "cvs")
-            cvs_command(source, "checkout");
-        else if ((kind != "git" && kind != "rsync" && kind != "mercurial") || !allowed_url(row.url, kind) ||
-                 !row.module.empty())
-            throw runtime_error("Invalid custom overlay transport or URL for " + row.name);
         if (!row.homepage.empty()) {
             auto home = boost::urls::parse_uri(row.homepage);
             if (!home || home->has_userinfo() || home->host().empty() || home->has_query() ||
@@ -204,7 +222,23 @@ Registry catalog(const string& xml, const fs::path& custom) {
         entry.homepage = row.homepage;
         for (const auto& feed : row.feeds)
             entry.feeds.push_back({feed});
-        entry.sources.push_back(source);
+        entry.definition = raw.str;
+        entry.owners = std::move(row.owners);
+        for (const auto& target : row.url_sync) {
+            const auto& url = target.url;
+            auto kind = target.type;
+            if (kind.empty())
+                kind = url.starts_with("rsync://") ? "rsync" : "git";
+            if (kind == "hg")
+                kind = "mercurial";
+            Source source{kind, url, target.module};
+            if (kind == "cvs")
+                cvs_command(source, "checkout");
+            else if ((kind != "git" && kind != "rsync" && kind != "mercurial") || !allowed_url(url, kind) ||
+                     !target.module.empty())
+                throw runtime_error("Invalid custom overlay transport or URL for " + row.name);
+            entry.sources.push_back(std::move(source));
+        }
     }
     return data;
 }
@@ -230,8 +264,10 @@ string feed_error(string_view error) {
     if (error.starts_with("HTTP ") && error.size() >= 8 &&
         error.substr(5, 3).find_first_not_of("0123456789") == string_view::npos)
         return string(error.substr(0, 8));
-    for (auto message : {"HTTP download timed out", "Too many HTTP redirects", "Refused HTTPS downgrade",
-                         "Non-public feed address", "HTTP redirect without Location"})
+    for (auto message :
+         {"HTTP download timed out", "HTTP connection timed out", "Invalid HTTP redirect location",
+          "Too many HTTP redirects", "Refused HTTPS downgrade", "Non-public feed address",
+          "HTTP redirect without Location"})
         if (error == message)
             return message;
     if (error.contains("body limit"))
@@ -241,7 +277,7 @@ string feed_error(string_view error) {
 
 // Probe only public transports that the sync service can actually use.
 // No check downloads another tree or tries SSH credentials.
-Task<void> check_source(Client& client, Source& source) {
+Task<void> check_source(Client& client, const string& name, Source& source) {
     if (source.check)
         co_return;
     const auto& url = source.url;
@@ -252,6 +288,7 @@ Task<void> check_source(Client& client, Source& source) {
             words = args("cvs", "-f", "-q", "-d", command.at(4), "rlog", "-h",
                          command.back() + "/profiles/repo_name");
         } catch (const std::exception&) {
+            gpo::log_exception();
             source.check = Check{false, "Invalid CVS source"};
             co_return;
         }
@@ -271,27 +308,39 @@ Task<void> check_source(Client& client, Source& source) {
         source.check = Check{false, "Unsupported transport"};
         co_return;
     }
+    auto started = Clock::now();
+    QUILL_LOG_INFO(app_logger, "Probing {} via {} {}", name, source.type, source.url);
     try {
         bool output = false;
-        co_await client.run(
+        auto status = co_await client.run(
             client.cfg.state / "work", std::move(words), [&](string_view bytes) { output |= !bytes.empty(); },
             std::min(client.cfg.timeout, client.cfg.check_timeout));
-        source.check = output ? Check{true, {}} : Check{false, "Empty response"};
+        if (!status)
+            source.check =
+                Check{false, status.error().contains("timed out") ? "Check timed out"
+                                                                  : "Anonymous access check failed"};
+        else
+            source.check = output ? Check{true, {}} : Check{false, "Empty response"};
     } catch (const std::exception& e) {
+        gpo::log_exception();
         // Never expose a raw remote message, credentials or a local path.
         source.check =
             Check{false, string_view(e.what()).contains("timed out") ? "Check timed out"
                                                                      : "Anonymous access check failed"};
     }
+    QUILL_LOG_INFO(app_logger, "Probe {} via {} {} in {} ms: {}", name, source.type, source.url,
+                   elapsed_ms(started), source.check->ok ? "OK" : source.check->error);
 }
 
 struct SourceQueue {
-    std::vector<Source*> items;
+    std::vector<std::pair<string, Source*>> items;
     size_t cursor = 0;
 };
 Task<void> source_worker(Client& client, SourceQueue& q) {
-    while (q.cursor < q.items.size())
-        co_await check_source(client, *q.items.at(q.cursor++));
+    while (q.cursor < q.items.size()) {
+        auto& [name, source] = q.items.at(q.cursor++);
+        co_await check_source(client, name, *source);
+    }
 }
 
 struct FeedQueue {
@@ -310,11 +359,14 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
             continue;
         }
         try {
-            co_await client.download(feed.url, file, 4 * 1024 * 1024, true);
-            feed.ok = is_feed(read_file(file));
-            if (!feed.ok)
+            auto result = co_await client.download(feed.url, file, 4 * 1024 * 1024, true);
+            feed.ok = result && is_feed(read_file(file));
+            if (!result)
+                feed.error = feed_error(result.error());
+            else if (feed.ok == false)
                 feed.error = "Response is not a valid RSS or Atom feed";
         } catch (const std::exception& e) {
+            gpo::log_exception();
             feed.error = feed_error(e.what());
         }
         std::error_code ec;
@@ -323,12 +375,12 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
 }
 } // namespace
 
-Task<void> check_sources(Client& client, Registry& data) {
+Task<void> check_sources(Client& client, Registry& data, const std::set<string>& names) {
     SourceQueue queue;
-    for (auto& [name, repo] : data.repos)
-        for (auto& source : repo.sources)
+    for (const auto& name : names)
+        for (auto& source : data.repos.at(name).sources)
             if (!source.check)
-                queue.items.push_back(&source);
+                queue.items.emplace_back(name, &source);
     if (queue.items.empty())
         co_return;
     CORRAL_WITH_NURSERY(workers) {
@@ -338,11 +390,13 @@ Task<void> check_sources(Client& client, Registry& data) {
     };
 }
 
-Task<void> check_feeds(Client& client, Registry& data) {
+Task<void> check_feeds(Client& client, Registry& data, const std::set<string>& names) {
     FeedQueue queue;
-    for (auto& [name, repo] : data.repos)
-        for (auto& feed : repo.feeds)
+    for (const auto& name : names)
+        for (auto& feed : data.repos.at(name).feeds) {
+            feed.ok = false;
             queue.items.push_back(&feed);
+        }
     if (queue.items.empty())
         co_return;
     CORRAL_WITH_NURSERY(workers) {
@@ -373,6 +427,98 @@ static string feed_text(const fs::path& path) {
     return data;
 }
 
+std::vector<News> read_news(const fs::path& directory, const string& name) {
+    std::vector<News> news;
+    for (auto& folder : children(directory)) {
+        auto id = folder.filename().string();
+        if (!component(id))
+            continue;
+        auto files = children(folder);
+        auto en = folder / (id + ".en.txt");
+        std::ranges::sort(files, [&](const auto& a, const auto& b) {
+            return std::pair{a != en, a} < std::pair{b != en, b};
+        });
+        News preferred;
+        for (auto& translation : files) {
+            string file = translation.filename().string();
+            if (!file.starts_with(id + ".") || !file.ends_with(".txt") || file.size() <= id.size() + 5)
+                continue;
+            News item;
+            item.id = id;
+            item.repo = name;
+            item.lang = file.substr(id.size() + 1, file.size() - id.size() - 5);
+            if (!component(item.lang))
+                continue;
+            item.body = feed_text(translation);
+            std::istringstream lines(item.body);
+            for (string line; std::getline(lines, line) && !clean(line).empty();) {
+                if (line.starts_with("\xef\xbb\xbf"))
+                    line.erase(0, 3);
+                if (line.starts_with("Author:"))
+                    item.authors.push_back(clean(line.substr(7)));
+                if (line.starts_with("Display-If-"))
+                    item.conditions.push_back(clean(line.substr(11)));
+                if (line.starts_with("Posted:"))
+                    item.date = clean(line.substr(7));
+                if (line.starts_with("Title:"))
+                    item.title = clean(line.substr(6));
+            }
+            if (item.date.empty() && id.size() >= 10 && id[4] == '-' && id[7] == '-')
+                item.date = id.substr(0, 10);
+            if (item.title.empty() || item.date.empty())
+                continue;
+            if (preferred.id.empty())
+                preferred = std::move(item);
+            else
+                preferred.translations[item.lang] = std::move(item.body);
+        }
+        if (!preferred.id.empty())
+            news.push_back(std::move(preferred));
+    }
+    return news;
+}
+
+std::vector<Advisory> read_glsa(const fs::path& directory) {
+    std::vector<Advisory> items;
+    for (auto& path : children(directory)) {
+        if (path.extension() != ".xml")
+            continue;
+        auto xml = feed_text(path);
+        pugi::xml_document doc;
+        if (xml.contains("<!ENTITY") || !doc.load_buffer(xml.data(), xml.size()))
+            continue;
+        auto node = doc.child("glsa");
+        Advisory item{node.attribute("id").value(),
+                      field(node, "announced"),
+                      field(node, "title"),
+                      field(node, "synopsis"),
+                      {}};
+        if (!component(item.id) || item.title.empty() || item.date.empty())
+            continue;
+        std::set<string> packages;
+        for (auto package : node.child("affected").children("package")) {
+            Affected affected{package.attribute("name").value(), package.attribute("arch").value()};
+            if (affected.name.empty())
+                continue;
+            packages.insert(affected.name);
+            for (auto rule : package.children()) {
+                auto tag = string_view(rule.name());
+                if (tag != "vulnerable" && tag != "unaffected")
+                    continue;
+                VersionRange range{rule.attribute("range").value(), clean(rule.child_value()),
+                                   rule.attribute("slot").value()};
+                if (!range.version.empty())
+                    (tag == "vulnerable" ? affected.vulnerable : affected.unaffected)
+                        .push_back(std::move(range));
+            }
+            item.affected.push_back(std::move(affected));
+        }
+        item.packages.assign(packages.begin(), packages.end());
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
 void read_metadata(const fs::path& repos, Registry& data) {
     for (const auto& name : data.selected) {
         auto repo = repos / name;
@@ -388,81 +534,11 @@ void read_metadata(const fs::path& repos, Registry& data) {
         auto meta = repo / "metadata";
         if (fs::is_symlink(meta, ec))
             continue;
-        for (auto& folder : children(meta / "news")) {
-            auto id = folder.filename().string();
-            if (!component(id))
-                continue;
-            auto files = children(folder);
-            auto en = folder / (id + ".en.txt");
-            std::ranges::sort(files, [&](const auto& a, const auto& b) {
-                return std::pair{a != en, a} < std::pair{b != en, b};
-            });
-            for (auto& translation : files) {
-                string file = translation.filename().string();
-                if (!file.starts_with(id + ".") || !file.ends_with(".txt") || file.size() <= id.size() + 5)
-                    continue;
-                News item;
-                item.id = id;
-                item.repo = name;
-                item.lang = file.substr(id.size() + 1, file.size() - id.size() - 5);
-                if (!component(item.lang))
-                    continue;
-                item.body = feed_text(translation);
-                std::istringstream lines(item.body);
-                for (string line; std::getline(lines, line) && !clean(line).empty();) {
-                    if (line.starts_with("\xef\xbb\xbf"))
-                        line.erase(0, 3);
-                    if (line.starts_with("Posted:"))
-                        item.date = clean(line.substr(7));
-                    if (line.starts_with("Title:"))
-                        item.title = clean(line.substr(6));
-                }
-                if (item.date.empty() && id.size() >= 10 && id[4] == '-' && id[7] == '-')
-                    item.date = id.substr(0, 10);
-                if (item.title.empty() || item.date.empty())
-                    continue;
-                data.news.push_back(std::move(item));
-                break;
-            }
-        }
+        for (auto& item : read_news(meta / "news", name))
+            data.news.push_back(std::move(item));
         if (name != "gentoo")
             continue;
-        for (auto& path : children(meta / "glsa")) {
-            if (path.extension() != ".xml")
-                continue;
-            auto xml = feed_text(path);
-            pugi::xml_document doc;
-            if (xml.contains("<!ENTITY") || !doc.load_buffer(xml.data(), xml.size()))
-                continue;
-            auto node = doc.child("glsa");
-            Advisory item{node.attribute("id").value(),
-                          field(node, "announced"),
-                          field(node, "title"),
-                          field(node, "synopsis"),
-                          {}};
-            if (!component(item.id) || item.title.empty() || item.date.empty())
-                continue;
-            std::set<string> packages;
-            for (auto package : node.child("affected").children("package")) {
-                Affected affected{package.attribute("name").value(), package.attribute("arch").value()};
-                if (affected.name.empty())
-                    continue;
-                packages.insert(affected.name);
-                for (auto rule : package.children()) {
-                    auto tag = string_view(rule.name());
-                    if (tag != "vulnerable" && tag != "unaffected")
-                        continue;
-                    VersionRange range{rule.attribute("range").value(), clean(rule.child_value()),
-                                       rule.attribute("slot").value()};
-                    if (!range.version.empty())
-                        (tag == "vulnerable" ? affected.vulnerable : affected.unaffected)
-                            .push_back(std::move(range));
-                }
-                item.affected.push_back(std::move(affected));
-            }
-            item.packages.assign(packages.begin(), packages.end());
-            data.glsa.push_back(std::move(item));
-        }
+        data.glsa = read_glsa(meta / "glsa");
     }
     auto recent = [](const auto& a, const auto& b) {
         return std::tie(a.date, a.id) > std::tie(b.date, b.id);

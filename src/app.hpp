@@ -1,4 +1,5 @@
 #pragma once
+#include <expected>
 #include "catalog.hpp"
 #include <cstdint>
 #include <stdexcept>
@@ -14,7 +15,8 @@ struct Package {
     int alpha = 0, rank = 0;
     int64_t added = 0, updated = 0, first_seen = 0, last_updated = 0;
     Names keywords, iuse, deps, arch, flags, homepage;
-    Params expressions, flag_help;
+    Params expressions, flag_help, longdescriptions;
+    std::vector<Owner> maintainers;
     std::optional<int> ebuilds;
     std::optional<string> source;
 };
@@ -27,6 +29,7 @@ struct Data {
     int found = 0, page = 1, per_page = 20, took_ms = 0, total_ebuilds = 0;
     std::vector<Package> items;
     Facets facets;
+    std::map<string, Names> providers;
 };
 struct Field {
     string name, type;
@@ -72,6 +75,7 @@ struct Plan {
     Query args;
     string target; // Empty for local assets.
     string category_choices, repo_choices;
+    Params provider_params;
     bool empty_filter = false;
     string directory;
     int page = 1, limit = 20;
@@ -83,11 +87,12 @@ string param(const auto& params, const string& key, const string& fallback = "")
     auto it = params.find(key);
     return it == params.end() ? fallback : it->second;
 }
-extern const Params issue_causes, issue_outcomes;
+extern const Params issue_sources, issue_causes, issue_outcomes;
 string architecture(const string& keyword);
 bool selected(const Query&, const string& key, const string& value);
 bool matches(const Query&, const string& key, const string& value);
 string encode(string_view);
+string package_sort(const Query& args);
 bool valid_atom(const string&);
 string category_path(const string&);
 string public_origin(const string&);
@@ -96,7 +101,7 @@ Names sitemap_pages(const string& origin, string_view exported);
 string access_target(string_view);
 string url(const string& path, const Query&);
 string escape(string_view);
-Plan plan(string_view target, const string& collection);
+std::expected<Plan, ClientError> parse_request(string_view target, const string& collection);
 Data normalize(const Plan&, string_view raw);
 string api_json(const Plan&, const Data&);
 string json_error(const string&);

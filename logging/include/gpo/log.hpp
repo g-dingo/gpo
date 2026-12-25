@@ -4,14 +4,14 @@
 #include <string>
 
 namespace gpo {
-extern quill::Logger* web_logger;
+extern quill::Logger* app_logger;
 
-// The backend must outlive every request coroutine.
-class WebLogging {
+// The backend must outlive every coroutine.
+class Logging {
   public:
-    explicit WebLogging(const std::string& filename);
-    ~WebLogging();
-    WebLogging(const WebLogging&) = delete;
-    WebLogging& operator=(const WebLogging&) = delete;
+    explicit Logging(const std::string& service, const std::string& filename = {});
+    ~Logging();
+    Logging(const Logging&) = delete;
+    Logging& operator=(const Logging&) = delete;
 };
 } // namespace gpo

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <ctime>
+#include <chrono>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -12,6 +13,9 @@ string escape(string_view input) {
     string s;
     for (char c : input) {
         switch (c) {
+        case '\r':
+            s += "&#13;";
+            break;
         case '&':
             s += "&amp;";
             break;
@@ -44,12 +48,7 @@ string icon(const string& key) {
         {"filters", "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 4h4v4H7zM13 10h4v4h-4zM9 16h4v4H9z"},
         {"clock", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2"},
         {"repo", "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"},
-        {"box", "m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"},
-        {"terminal", "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4"},
         {"code", "m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"},
-        {"globe", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z"},
-        {"user", "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 21v-2a7 5 0 0 1 14 0v2"},
-        {"film", "M3 4h18v16H3zM10 9l5 3-5 3z"},
         {"sort", "M8 20V4m-5 5 5-5 5 5m3-5v16m5-5-5 5-5-5"},
         {"right", "m9 6 6 6-6 6"},
         {"down", "m6 9 6 6 6-6"},
@@ -65,7 +64,7 @@ string icon(const string& key) {
 string count(int64_t n) {
     auto s = std::to_string(n);
     for (int i = int(s.size()) - 3; i > 0; i -= 3)
-        s.insert(i, ",");
+        s.insert(static_cast<size_t>(i), ",");
     return s;
 }
 
@@ -106,11 +105,18 @@ string package_url(const Package& j) {
 }
 constexpr auto new_tab = R"( target="_blank" rel="noopener noreferrer")";
 
+bool has_userinfo(string_view url) {
+    auto scheme = url.find("://");
+    if (scheme == string_view::npos)
+        return false;
+    url.remove_prefix(scheme + 3);
+    return url.substr(0, url.find_first_of("/?#")).contains('@');
+}
+
 string outside(const string& target, const string& label) {
     if ((!target.starts_with("https://") && !target.starts_with("http://") && !target.starts_with("git://") &&
          !target.starts_with("rsync://")) ||
-        target.find_first_of("\\\r\n\t ") != string::npos ||
-        target.substr(0, target.find('/', target.find("://") + 3)).contains('@'))
+        target.find_first_of("\\\r\n\t ") != string::npos || has_userinfo(target))
         return "";
     return "<a class=\"out\" href=\"" + escape(target) + "\"" + new_tab + ">" + escape(label) +
            icon("external") + "</a>";
@@ -132,34 +138,8 @@ string repository_url(const Registry& registry, const string& repo) {
     return {};
 }
 
-string issue_link(const Registry& registry, const string& name) {
-    auto entry = registry.repos.find(name);
-    if (entry == registry.repos.end())
-        return {};
-    auto& repo = entry->second;
-    if (auto link = outside(repo.homepage, "Homepage"); !link.empty())
-        return link;
-    if (auto link = outside(repo.source_url, "Repository"); !link.empty())
-        return link;
-    // A failed sync has no winning source. Use the first public registry URL.
-    for (const auto& s : repo.sources)
-        if (auto link = outside(s.url, "Repository"); !link.empty())
-            return link;
-    if (auto link = outside(repo.repository, "Repository"); !link.empty())
-        return link;
-    // A pserver root is not a browser URL. Expose its exact spelling on click.
-    for (const auto& s : repo.sources) {
-        if (s.type == "cvs" && s.url.contains('@') && !s.url.contains("://")) {
-            string_view root = s.url;
-            if (root.starts_with(":pserver:"))
-                root.remove_prefix(9);
-            if (root.substr(0, root.find('@')).contains(':'))
-                continue;
-            return "<details class=\"cvs-source\"><summary>CVS source " + icon("down") + "</summary><code>" +
-                   escape(s.url) + (s.module.empty() ? "" : " " + escape(s.module)) + "</code></details>";
-        }
-    }
-    return {};
+string overlay_link(const string& name, const string& label = "Links") {
+    return "<a class=\"out\" href=\"" + href("/overlays", {{"repo", name}}) + "\">" + escape(label) + "</a>";
 }
 
 string date_label(const Package& item) {
@@ -180,37 +160,44 @@ constexpr auto layman_url =
 
 string layout(const string& active, const string& title, const string& content, int64_t indexed_at,
               const string& metadata = R"(<meta name="robots" content="noindex, follow">)") {
+    const string project = "https://github.com/g-dingo/gpo";
+    const auto release = revision[0] ? outside(project + "/commit/" + revision,
+                                               string(revision_date) + " · " + string(revision).substr(0, 8))
+                                     : outside(project, string("Built ") + revision_date);
     string nav;
     for (const auto& [link, label] : std::vector<std::pair<string, string>>{{"/", "Packages"},
                                                                             {"/browse", "Categories"},
                                                                             {"/overlays", "Overlays"},
                                                                             {"/use", "USE flags"},
                                                                             {"/issues", "Issues"},
-                                                                            {"/news", "Repository news"},
+                                                                            {"/news", "Overlays' news"},
                                                                             {"/glsa", "GLSA"}}) {
         nav += "<a href=\"" + link + "\"" + (active == link ? " aria-current=\"page\"" : "") + ">" + label +
                "</a>";
     }
     return R"(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>)" +
            escape(title) + R"( · Portage Index</title>)" + metadata +
-           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
+           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=3"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
-           outside("https://www.gentoo.org/", "Gentoo") + R"(</div></header><main id="main">)" + content +
+           R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
-           (active == "/about" ? " aria-current=\"page\"" : "") +
-           R"(>About</a></div><span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
+           (active == "/about" ? " aria-current=\"page\"" : "") + R"(>About</a>)" +
+           outside("https://www.gentoo.org/", "Gentoo") + "</div>" + release +
+           R"(<span>Last indexed <span id="index-time">)" + index_time(indexed_at) +
            "</span></span><span>Web started " + index_time(web_started_at) +
            "</span></div></footer></body></html>";
 }
 
 bool filter_visible(const Plan& p, const string& key) {
+    if (key == "maintenance")
+        return p.directory == "issues" || p.directory == "repo";
     if (p.directory.empty())
         return key == "arch" || key == "flag" || key == "dep" || key == "category" || key == "repo";
     if (p.directory == "issues")
-        return key == "repo" || key == "kind" || key == "cause" || key == "outcome";
+        return key == "source" || key == "repo" || key == "kind" || key == "cause" || key == "outcome";
     if (p.directory == "news")
         return key == "repo";
-    return p.directory == "repo" && (key == "source" || key == "status");
+    return p.directory == "repo" && (key == "source" || key == "status" || key == "repo");
 }
 
 string search_controls(const Plan& p, const string& placeholder) {
@@ -241,17 +228,14 @@ Reply search_page(const Plan& p, const string& title, const string& banner, stri
                               : page_metadata(p, p.category_path,
                                               "Browse Gentoo packages in " + param(p.args, "category") +
                                                   " across Portage and community overlays.");
-    return {
-        200,
-        layout(
-            p.path, title,
-            // Keep every control inside the actual GET form. Text browsers
-            // may ignore both external form associations and button elements.
-            R"(<form id="search" role="search" method="get" action=")" + escape(p.path) +
-                R"(" data-canonical=")" + (p.path == "/issues" ? "" : escape(p.origin + p.path)) + R"(">)" +
-                banner + R"(<div id="results">)" + results +
-                R"(</div></form><span class="sr" id="status" role="status"></span><script defer src="/search.js"></script>)",
-            p.indexed_at, metadata)};
+    return {200, layout(p.path, title,
+                        // Keep every control inside the actual GET form. Text browsers
+                        // may ignore both external form associations and button elements.
+                        R"(<form id="search" role="search" method="get" action=")" + escape(p.path) +
+                            R"(" data-canonical=")" + (p.path == "/issues" ? "" : escape(p.origin + p.path)) +
+                            R"(">)" + banner + R"(<div id="results">)" + results +
+                            R"(</div></form><span class="sr" id="status" role="status"></span>)",
+                        p.indexed_at, metadata)};
 }
 
 string change(const Plan& p, const string& key, const string& value) {
@@ -290,9 +274,10 @@ string pager(const Plan& p, int total) {
     return out + "</nav>";
 }
 
-const Params labels{{"repo", "Overlay"},      {"arch", "Architecture"}, {"flag", "USE flag"},
-                    {"category", "Category"}, {"dep", "Dependency"},    {"kind", "Issue type"},
-                    {"source", "Source"},     {"cause", "Cause"},       {"outcome", "Outcome"}};
+const Params labels{
+    {"repo", "Overlay"},   {"arch", "Architecture"}, {"flag", "USE flag"},           {"category", "Category"},
+    {"dep", "Dependency"}, {"kind", "Issue type"},   {"maintenance", "Maintenance"}, {"source", "Source"},
+    {"cause", "Cause"},    {"outcome", "Outcome"}};
 
 Query without_filter(const Plan& p, const string& key, const string& value) {
     auto args = p.args;
@@ -318,7 +303,7 @@ string chips(const Plan& p) {
         const bool exclude = key.starts_with("exclude_");
         const auto name = exclude ? key.substr(8) : key;
         if (key == "status" || !filter_visible(p, name) ||
-            (!exclude && (key == "kind" || key == "source" || key == "cause" || key == "outcome")))
+            (!exclude && (key == "kind" || key == "source" || key == "outcome")))
             continue;
         const auto text =
             labels.at(name) + " · " + escape(name == "cause" ? param(issue_causes, value, value) : value);
@@ -339,9 +324,9 @@ string choice(const Plan& p, const string& key, const string& value, int total =
                "\" aria-label=\"" + (exclude ? "Exclude " : "Include ") + name + "\"" +
                (selected(p.args, field, value) ? " checked" : "") + ">";
     };
-    return "<div class=\"choice\"><label class=\"filter\" title=\"" + name + "\">" + box(false) +
-           "<span class=\"value\">" + text + "</span>" +
-           (total >= 0 ? "<small>" + count(total) + "</small>" : "") +
+    return "<div class=\"choice\" data-count=\"" + std::to_string(total) +
+           "\"><label class=\"filter\" title=\"" + name + "\">" + box(false) + "<span class=\"value\">" +
+           text + "</span>" + (total >= 0 ? "<small>" + count(total) + "</small>" : "") +
            "</label><label class=\"omit\" title=\"Exclude " + name + "\">" + box(true) +
            "<span aria-hidden=\"true\">−</span></label></div>";
 }
@@ -357,11 +342,14 @@ std::set<string> active_values(const Plan& p, const string& key) {
 
 string architectures(const Plan& p, const std::vector<Count>& counts) {
     std::set<string> active, names;
+    std::map<string, int> totals;
     for (const auto& value : active_values(p, "arch"))
         active.insert(architecture(value));
     names = active;
-    for (const auto& item : counts)
+    for (const auto& item : counts) {
         names.insert(architecture(item.value));
+        totals[architecture(item.value)] += item.count;
+    }
 
     string out =
         R"(<p class="hint arch-help">Click a row to cycle through testing, stable, disabled, excluded and any. Excluding an architecture hides all three keywords.</p>)";
@@ -388,8 +376,9 @@ string architectures(const Plan& p, const std::vector<Count>& counts) {
         if (state != "any")
             field = "<input type=\"hidden\" name=\"" + string(state == "excluded" ? "exclude_arch" : "arch") +
                     "\" value=\"" + escape(keyword) + "\">";
-        return "<div class=\"arch-row\">" + field + "<input type=\"submit\" name=\"cycle_arch\" value=\"" +
-               escape(arch) + "\" data-state=\"" + state + "\" aria-label=\"" + escape(arch) + " · " + label +
+        return "<div class=\"arch-row\" data-count=\"" + std::to_string(totals[arch]) + "\">" + field +
+               "<input type=\"submit\" name=\"cycle_arch\" value=\"" + escape(arch) + "\" data-state=\"" +
+               state + "\" aria-label=\"" + escape(arch) + " · " + label +
                "\"> <span class=\"arch-face\" aria-hidden=\"true\"><code>" + escape(keyword) +
                "</code> <span>" + label + "</span></span></div>";
     };
@@ -406,6 +395,15 @@ string architectures(const Plan& p, const std::vector<Count>& counts) {
     return out;
 }
 
+string more_choices(const string& key, const string& more) {
+    if (!more.empty()) {
+        const string plural = key == "category" ? "categories" : key == "repo" ? "overlays" : "USE flags";
+        return "<details class=\"more\" id=\"more-" + key + "\"><summary>More " + plural + icon("down") +
+               "</summary><div class=\"choices\">" + more + "</div></details>";
+    }
+    return {};
+}
+
 string facet_choices(const Plan& p, const string& key, const std::vector<Count>& counts) {
     auto active = active_values(p, key);
     string first, more;
@@ -418,12 +416,7 @@ string facet_choices(const Plan& p, const string& key, const std::vector<Count>&
     }
     for (const auto& value : active)
         first += choice(p, key, value);
-    if (!more.empty()) {
-        const string plural = key == "category" ? "categories" : key == "repo" ? "overlays" : "USE flags";
-        first += "<details class=\"more\" id=\"more-" + key + "\"><summary>More " + plural + icon("down") +
-                 "</summary><div class=\"choices\">" + more + "</div></details>";
-    }
-    return first;
+    return first + more_choices(key, more);
 }
 
 string exact_names(const string& key) {
@@ -448,11 +441,15 @@ string exact_names(const string& key) {
     return s;
 }
 
+string filter_panel() {
+    return "<aside><input type=\"checkbox\" class=\"toggle\" id=\"filters\">"
+           "<label for=\"filters\">" +
+           icon("filters") + "Filters" + icon("down") + "</label><div class=\"line\"><h2>" + icon("filters") +
+           "Filters</h2></div><div class=\"panel filters\">";
+}
+
 string sidebar(const Plan& p, const Facets& facets) {
-    string s = "<aside><input type=\"checkbox\" class=\"toggle\" id=\"filters\">"
-               "<label for=\"filters\">" +
-               icon("filters") + "Filters" + icon("down") + "</label><div class=\"line\"><h2>" +
-               icon("filters") + "Filters</h2></div><div class=\"panel filters\">";
+    string s = filter_panel();
     auto reset = href(p.path, {{"q", param(p.args, "q")}, {"sort", param(p.args, "sort")}});
     s += "<div class=\"filter-head\"><div class=\"filter-actions\"><input type=\"submit\" class=\"submit\" "
          "value=\"Apply filters\">"
@@ -477,7 +474,7 @@ string sidebar(const Plan& p, const Facets& facets) {
 }
 
 string sort_menu(const Plan& p) {
-    auto key = param(p.args, "sort", "first_seen");
+    auto key = package_sort(p.args);
     const Params sorts{{"first_seen", "First appearance"},
                        {"updated", "Last updated"},
                        {"name", "Name A–Z"},
@@ -489,29 +486,342 @@ string sort_menu(const Plan& p) {
             s += "<a href=\"" + change(p, "sort", k) + "\">" + v + "</a>";
     return s + "</div></details>";
 }
-string package_icon(const string& category) {
-    auto prefix = category.substr(0, category.find('-'));
-    string kind = prefix == "dev"                      ? "code"
-                  : prefix == "net" || prefix == "www" ? "globe"
-                  : prefix == "media"                  ? "film"
-                  : prefix == "sys"                    ? "terminal"
-                  : prefix == "acct"                   ? "user"
-                                                       : "box";
-    return "<span class=\"tile " + kind + "\">" + icon(kind) + "</span>";
+string category_icon(const string& category) {
+    // Match exact category names before falling back to the family before the first dash.
+    static const Params tiles{{"Slicer", "medkit"},
+                              {"Slicer-Extension", "plug"},
+                              {"Slicer-Scripted", "code"},
+                              {"acct", "user"},
+                              {"acct-group", "users"},
+                              {"app", "cubes"},
+                              {"app-accessibility", "universal-access"},
+                              {"app-admin", "sliders"},
+                              {"app-ai", "brain"},
+                              {"app-alternatives", "exchange"},
+                              {"app-antivirus", "shield"},
+                              {"app-arch", "archive"},
+                              {"app-backup", "history"},
+                              {"app-benchmarks", "tachometer"},
+                              {"app-cdr", "compact-disc"},
+                              {"app-containers", "docker"},
+                              {"app-crypt", "lock"},
+                              {"app-dicts", "book-open"},
+                              {"app-doc", "book"},
+                              {"app-editors", "editor"},
+                              {"app-emacs", "emacs"},
+                              {"app-emulation", "clone"},
+                              {"app-eselect", "sliders"},
+                              {"app-exploits", "bug"},
+                              {"app-fm", "folder-open"},
+                              {"app-forensics", "search"},
+                              {"app-fuzz", "random"},
+                              {"app-homeassistant", "home"},
+                              {"app-i18n", "language"},
+                              {"app-laptop", "laptop"},
+                              {"app-metrics", "line-chart"},
+                              {"app-mobilephone", "mobile-phone"},
+                              {"app-oam", "sliders"},
+                              {"app-office", "file-word"},
+                              {"app-officeext", "puzzle-piece"},
+                              {"app-pda", "mobile-phone"},
+                              {"app-portage", "gentoo"},
+                              {"app-shells", "terminal"},
+                              {"app-sports", "futbol-o"},
+                              {"app-text", "text"},
+                              {"app-util", "wrench"},
+                              {"app-vim", "vim"},
+                              {"app-voices", "microphone"},
+                              {"app-xemacs", "emacs"},
+                              {"arcade", "ghost"},
+                              {"ayatana-indicators", "bell"},
+                              {"budgie", "leaf"},
+                              {"cli", "terminal"},
+                              {"cli-arch", "archive"},
+                              {"cli-grc", "paint-brush"},
+                              {"cli-icam", "camera"},
+                              {"cli-screen", "columns"},
+                              {"cln-plugins", "bolt"},
+                              {"cross", "chip"},
+                              {"data-biology", "dna"},
+                              {"dev", "code"},
+                              {"dev-build", "hammer"},
+                              {"dev-cmake", "cmake"},
+                              {"dev-cpp", "cplusplus"},
+                              {"dev-crystal", "crystal"},
+                              {"dev-db", "database"},
+                              {"dev-debug", "bug"},
+                              {"dev-dotnet", "dotnet"},
+                              {"dev-elisp", "emacs"},
+                              {"dev-elixir", "elixir"},
+                              {"dev-embedded", "chip"},
+                              {"dev-erlang", "erlang"},
+                              {"dev-fasmg", "chip"},
+                              {"dev-gaclibs", "dotnet"},
+                              {"dev-games", "gamepad"},
+                              {"dev-gap", "square-root-variable"},
+                              {"dev-go", "go"},
+                              {"dev-haskell", "haskell"},
+                              {"dev-java", "java"},
+                              {"dev-javascript", "js"},
+                              {"dev-js", "js"},
+                              {"dev-lua", "lua"},
+                              {"dev-ml", "ocaml"},
+                              {"dev-mono", "dotnet"},
+                              {"dev-nim", "nim"},
+                              {"dev-node", "nodejs"},
+                              {"dev-nodejs", "nodejs"},
+                              {"dev-octave", "matlab"},
+                              {"dev-perl", "perl"},
+                              {"dev-php", "php"},
+                              {"dev-python", "python"},
+                              {"dev-qt", "qt"},
+                              {"dev-ruby", "ruby"},
+                              {"dev-rust", "rust"},
+                              {"dev-tex", "tex"},
+                              {"dev-texlive", "tex"},
+                              {"dev-util", "wrench"},
+                              {"dev-vcs", "git"},
+                              {"dev-zig", "zig"},
+                              {"dux", "desktop"},
+                              {"fnf-engines", "cogs"},
+                              {"funkin", "music"},
+                              {"games", "gamepad"},
+                              {"games-action", "bomb"},
+                              {"games-arcade", "ghost"},
+                              {"games-board", "dice"},
+                              {"games-engines", "cogs"},
+                              {"games-fps", "crosshairs"},
+                              {"games-kids", "child"},
+                              {"games-mud", "dungeon"},
+                              {"games-puzzle", "puzzle-piece"},
+                              {"games-racing", "flag-checkered"},
+                              {"games-roguelike", "dungeon"},
+                              {"games-rpg", "dragon"},
+                              {"games-server", "server"},
+                              {"games-simulation", "plane"},
+                              {"games-sports", "futbol-o"},
+                              {"games-strategy", "chess-knight"},
+                              {"games-util", "wrench"},
+                              {"games-vn", "comments"},
+                              {"gnome", "paw"},
+                              {"gnustep", "desktop"},
+                              {"gui", "desktop"},
+                              {"gui-apps", "window-maximize"},
+                              {"gui-browser", "firefox"},
+                              {"gui-capture", "camera"},
+                              {"gui-libs", "layer-group"},
+                              {"gui-office", "file-word"},
+                              {"gui-terms", "terminal"},
+                              {"gui-wm", "columns"},
+                              {"hal-input", "keyboard-o"},
+                              {"hal-light", "lightbulb-o"},
+                              {"hyprland", "plug"},
+                              {"intel", "chip"},
+                              {"kde", "kdeneon"},
+                              {"lab", "atom"},
+                              {"llvm", "llvm"},
+                              {"localai", "brain"},
+                              {"lomiri", "mobile-phone"},
+                              {"lomiri-indicators", "bell"},
+                              {"lomiri-themes", "paint-brush"},
+                              {"lxde", "snowflake-o"},
+                              {"lxqt", "snowflake-o"},
+                              {"mail", "mail"},
+                              {"mail-filter", "filter"},
+                              {"mail-mta", "paper-plane"},
+                              {"mate", "leaf"},
+                              {"maui", "desktop"},
+                              {"media", "film"},
+                              {"media-fonts", "font"},
+                              {"media-gfx", "image"},
+                              {"media-libs", "layer-group"},
+                              {"media-plugins", "plug"},
+                              {"media-radio", "tower-broadcast"},
+                              {"media-sound", "music"},
+                              {"media-tv", "tv"},
+                              {"mpv", "film"},
+                              {"mpv-plugin", "plug"},
+                              {"mpv-shader", "magic"},
+                              {"myruntime", "play-circle"},
+                              {"net", "network"},
+                              {"net-analyzer", "heartbeat"},
+                              {"net-dialup", "phone"},
+                              {"net-dns", "sitemap"},
+                              {"net-firewall", "fire"},
+                              {"net-fs", "folder"},
+                              {"net-ftp", "download"},
+                              {"net-im", "comments"},
+                              {"net-irc", "hashtag"},
+                              {"net-libs", "layer-group"},
+                              {"net-mail", "mail"},
+                              {"net-matrix", "comment"},
+                              {"net-nds", "sitemap"},
+                              {"net-news", "newspaper-o"},
+                              {"net-nntp", "newspaper-o"},
+                              {"net-p2p", "share-alt"},
+                              {"net-print", "printer"},
+                              {"net-proxy", "route"},
+                              {"net-voip", "phone"},
+                              {"net-vpn", "user-secret"},
+                              {"net-wireless", "wifi"},
+                              {"pantheon", "sun-o"},
+                              {"pentoo", "bug"},
+                              {"perl", "perl"},
+                              {"phosh", "mobile-phone"},
+                              {"plasma-theme", "paint-brush"},
+                              {"platform", "desktop"},
+                              {"plover-plugin", "keyboard-o"},
+                              {"power", "bolt"},
+                              {"prosody", "comment"},
+                              {"res-cursors", "mouse-pointer"},
+                              {"res-eclass", "file-code"},
+                              {"res-fonts", "font"},
+                              {"res-group", "users"},
+                              {"res-ml", "brain"},
+                              {"res-openpgp", "key"},
+                              {"res-user", "user"},
+                              {"ros", "robot"},
+                              {"runit", "play-circle"},
+                              {"sci", "flask"},
+                              {"sci-astronomy", "moon-o"},
+                              {"sci-biology", "dna"},
+                              {"sci-calculators", "calculator"},
+                              {"sci-electronics", "bolt"},
+                              {"sci-geosciences", "earth-americas"},
+                              {"sci-libs", "layer-group"},
+                              {"sci-mathematics", "square-root-variable"},
+                              {"sci-medical", "medkit"},
+                              {"sci-ml", "brain"},
+                              {"sci-physics", "atom"},
+                              {"sci-visualization", "bar-chart"},
+                              {"sdk", "code"},
+                              {"sdk-cc", "c"},
+                              {"sdk-ebuild", "gentoo"},
+                              {"sdk-python", "python"},
+                              {"sec-keys", "key"},
+                              {"sec-policy", "shield"},
+                              {"src-elisp", "emacs"},
+                              {"sys", "terminal"},
+                              {"sys-auth", "fingerprint"},
+                              {"sys-block", "disk"},
+                              {"sys-boot", "rocket"},
+                              {"sys-cluster", "diagram-project"},
+                              {"sys-devel", "hammer"},
+                              {"sys-fabric", "network"},
+                              {"sys-firmware", "chip"},
+                              {"sys-fs", "disk"},
+                              {"sys-kernel", "linux"},
+                              {"sys-libs", "layer-group"},
+                              {"sys-power", "power-off"},
+                              {"sys-process", "tasks"},
+                              {"tgbugs", "cubes"},
+                              {"tower-defence", "chess-knight"},
+                              {"ukui", "desktop"},
+                              {"unity", "unity"},
+                              {"unity-indicators", "bell"},
+                              {"unity-lens", "th-large"},
+                              {"vayerx", "cubes"},
+                              {"vgs-sim", "plane"},
+                              {"virtual", "clone"},
+                              {"www", "globe"},
+                              {"www-apache", "apache"},
+                              {"www-apps", "th-large"},
+                              {"www-client", "firefox"},
+                              {"www-nginx", "nginx"},
+                              {"www-plugins", "plug"},
+                              {"www-servers", "server"},
+                              {"x11", "desktop"},
+                              {"x11-apps", "window-maximize"},
+                              {"x11-drivers", "chip"},
+                              {"x11-libs", "layer-group"},
+                              {"x11-plugins", "plug"},
+                              {"x11-terms", "terminal"},
+                              {"x11-themes", "paint-brush"},
+                              {"x11-wm", "columns"},
+                              {"xfce", "feather"}};
+    auto tile = tiles.find(category);
+    if (tile == tiles.end())
+        tile = tiles.find(category.substr(0, category.find('-')));
+    const string kind = tile == tiles.end() ? "box" : tile->second;
+    return "<span class=\"tile nf-" + kind + "\" aria-hidden=\"true\"></span>";
 }
-string package_row(const Package& item, const Registry& registry, int64_t now) {
-    const string repo = item.repo;
+const Params maintenance_labels{{"archived", "Archived"}, {"unmaintained", "Probably unmaintained"}};
+
+bool tagged(const Registry& registry, const string& name, const string& tag, int64_t now) {
+    using namespace std::chrono;
+    auto it = registry.repos.find(name);
+    if (it == registry.repos.end())
+        return false;
+    const auto& repo = it->second;
+    if (tag == "archived")
+        return repo.archived;
+    if (repo.last_change <= 0)
+        return false;
+    auto change = sys_seconds{seconds{repo.last_change}};
+    auto day = floor<days>(change);
+    return sys_days{year_month_day{day} + years{1}} + (change - day) <= sys_seconds{seconds{now}};
+}
+
+string maintenance_tags(const Registry& registry, const string& name, int64_t now) {
+    string tags;
+    for (const auto& [key, label] : maintenance_labels)
+        if (tagged(registry, name, key, now))
+            tags += "<span class=\"maintenance " + key + "\">" + label + "</span>";
+    return tags;
+}
+
+bool maintenance_matches(const Plan& p, const Registry& registry, const string& name) {
+    for (const auto& [key, label] : maintenance_labels) {
+        if (selected(p.args, "maintenance", key) && !tagged(registry, name, key, p.now))
+            return false;
+        if (selected(p.args, "exclude_maintenance", key) && tagged(registry, name, key, p.now))
+            return false;
+    }
+    return true;
+}
+
+string maintenance_filters(const Plan& p) {
+    string bar =
+        "<nav class=\"chips directory-filters filter-group\" aria-label=\"Maintenance\"><b>Maintenance</b>";
+    for (const auto& [key, label] : maintenance_labels) {
+        if (selected(p.args, "exclude_maintenance", key))
+            continue;
+        auto args = without_filter(p, "maintenance", key);
+        bool active = selected(p.args, "maintenance", key);
+        if (!active)
+            args.emplace("maintenance", key);
+        bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + href(p.path, args) + "\"" +
+               (active ? " aria-current=\"page\"" : "") + ">" + label + "</a>" +
+               omit_link(p, "maintenance", key) + "</span>";
+    }
+    return bar + "</nav>";
+}
+
+string package_row(const Registry& registry, const Package& item, const Names& names, int64_t now) {
+    string origins;
+    for (size_t i = 0; i < std::min(names.size(), size_t{2}); ++i) {
+        const auto& repo = names[i];
+        origins += "<span class=\"provider\"><a href=\"" + href("/", {{"repo", repo}}) + "\">" +
+                   icon("repo") + escape(repo) + "</a>" + overlay_link(repo) +
+                   maintenance_tags(registry, repo, now) + "</span>";
+    }
+    if (names.size() > 2) {
+        string rest;
+        for (size_t i = 2; i < names.size(); ++i)
+            rest += (i == 2 ? "" : ", ") + escape(names[i]);
+        origins += "<span class=\"extra-repos\" tabindex=\"0\" title=\"" + rest +
+                   "\" aria-label=\"Other overlays: " + rest + "\">+" + std::to_string(names.size() - 2) +
+                   "<span role=\"tooltip\">" + rest + "</span></span>";
+    }
+
     const auto atom = package_url(item);
-    string s = "<article class=\"row\">" + package_icon(item.category) +
-               "<div class=\"primary\"><h3><a href=\"" + atom + "\"><span>" + escape(item.category) +
-               "/</span>" + escape(item.name) + "</a>" + "<code class=\"version\">" + escape(item.version) +
-               "</code>" + (item.partial ? "<span class=\"version invalid\">Partial</span>" : "") +
-               (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
-               "</h3><p>" +
-               (item.description.empty() ? "Description unavailable" : escape(item.description)) +
-               "</p></div><div class=\"meta\"><span class=\"origin\"><a href=\"" +
-               href("/", {{"repo", repo}}) + "\">" + icon("repo") + escape(repo) + "</a>" +
-               outside(repository_url(registry, repo), "Repository") + "</span><small>";
+    string s =
+        "<article class=\"row\">" + category_icon(item.category) + "<div class=\"primary\"><h3><a href=\"" +
+        atom + "\"><span>" + escape(item.category) + "/</span>" + escape(item.name) + "</a>" +
+        "<code class=\"version\">" + escape(item.version) + "</code>" +
+        (item.keyword_conflict ? "<span class=\"version invalid\">Conflicting KEYWORDS</span>" : "") +
+        "</h3><p>" + (item.description.empty() ? "Description unavailable" : escape(item.description)) +
+        "</p></div><div class=\"meta\"><span class=\"origin\">" + origins + "</span><small>";
     const int n = item.ebuilds.value_or(1);
     s += count(n) + (n == 1 ? " ebuild" : " ebuilds");
     s += " · First seen " + date(item.first_seen);
@@ -532,7 +842,7 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
                count(total) + "</span></h2>" + sort_menu(p) + "</div>" + "<p class=\"totals\">" +
                count(data.total_ebuilds) + (data.total_ebuilds == 1 ? " ebuild" : " ebuilds") +
                " in the full index</p>" + chips(p);
-    auto sort = param(p.args, "sort", "first_seen");
+    auto sort = package_sort(p.args);
     if (sort == "first_seen")
         s += "<p class=\"note\">Newest packages first, by the earliest known appearance of each "
              "<code>category/name</code> across all indexed overlays. New versions keep the original "
@@ -542,13 +852,39 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
              "indexed overlays. Future dates appear last.</p>";
     s += "<div class=\"panel\">";
     for (const auto& row : data.items)
-        s += package_row(row, registry, p.now);
+        s += package_row(registry, row,
+                         data.providers.contains(row.atom) ? data.providers.at(row.atom) : Names{row.repo},
+                         p.now);
     if (data.items.empty())
         s += "<div class=\"empty\"><h3>No matching packages</h3><p>Try a shorter query or clear a "
              "filter.</p><a href=\"/\">Browse all packages</a></div>";
     s += "</div>" + pager(p, total) + "</section></div>";
     return search_page(p, q.empty() ? title : q, hero(p, title, "Search packages"), std::move(s));
 }
+string overlay_sidebar(const Plan& p, const std::map<string, int>& counts) {
+    std::vector<Count> overlays;
+    for (const auto& [name, total] : counts)
+        if (!selected(p.args, "exclude_repo", name))
+            overlays.push_back({name, total});
+    std::ranges::stable_sort(overlays, std::greater{}, &Count::count);
+    string panel = "<div class=\"wrap columns\">" + filter_panel() +
+                   "<details id=\"facet-repo\" open><summary>Overlay" + icon("down") + "</summary>";
+    if (p.args.contains("repo"))
+        panel += "<a class=\"reset\" href=\"" + change(p, "repo", "") + "\">All overlays</a>";
+    string more;
+    int index = 0;
+    for (const auto& [name, total] : overlays) {
+        const bool active = selected(p.args, "repo", name);
+        auto& section = ++index <= 6 || active ? panel : more;
+        section += "<div class=\"choice\" data-count=\"" + std::to_string(total) +
+                   "\"><a class=\"filter\" href=\"" + change(p, "repo", active ? "" : name) + "\"" +
+                   (active ? " aria-current=\"page\"" : "") + "><span class=\"value\" title=\"" +
+                   escape(name) + "\">" + escape(name) + "</span><small>" + count(total) + "</small></a>" +
+                   omit_link(p, "repo", name) + "</div>";
+    }
+    return panel + more_choices("repo", more) + "</details></div></aside>";
+}
+
 Reply issues(const Plan& p, const Registry& registry) {
     const auto banner = hero(p, "Indexing issues", "Search issues");
     string s = "<section class=\"wrap catalog\">";
@@ -559,35 +895,61 @@ Reply issues(const Plan& p, const Registry& registry) {
     const auto& report = *registry.report;
     const auto q = lower(param(p.args, "q")), kind = param(p.args, "kind"), cause = param(p.args, "cause"),
                outcome = param(p.args, "outcome");
-    const Params types{
-        {"invalid", "Invalid data"}, {"unavailable", "Unavailable"}, {"compatibility", "Compatibility"}};
-    std::map<string, int> by_type, by_cause, by_outcome;
+    const Params types{{"qa", "QA"},
+                       {"invalid", "Invalid data"},
+                       {"unavailable", "Unavailable"},
+                       {"compatibility", "Compatibility"}};
+    std::map<string, int> by_type, by_outcome, by_source, by_overlay;
+    std::map<string, std::map<string, int>> by_cause;
+    auto cause_link = [&](const string& origin, const string& value) {
+        auto args = p.args;
+        args.erase("page");
+        args.erase("cause");
+        args.erase("source");
+        args.emplace("source", origin);
+        if (!value.empty())
+            args.emplace("cause", value);
+        return href(p.path, args);
+    };
+    const auto source = param(p.args, "source");
     int total = 0, offset = (p.page - 1) * p.limit;
     string entries;
     for (const auto& issue : report.issues) {
         const auto& origin = issue.repo;
         const auto& type = issue.kind;
         const string reason = issue_causes.contains(issue.cause) ? issue.cause : "other";
-        if (!matches(p.args, "repo", origin) || selected(p.args, "exclude_kind", type) ||
+        if (!maintenance_matches(p, registry, origin) || selected(p.args, "exclude_repo", origin) ||
+            selected(p.args, "exclude_source", issue.source) || selected(p.args, "exclude_kind", type) ||
             selected(p.args, "exclude_cause", reason))
             continue;
-        if (!q.empty() && !lower(origin + " " + issue.subject + " " + issue.message + " " + issue.action +
-                                 " " + issue_causes.at(reason) + " " + issue.log)
-                               .contains(q))
+        if (!q.empty() &&
+            !lower(origin + " " + issue.source + " " + issue.severity + " " + issue.subject + " " +
+                   issue.message + " " + issue.action + " " + issue_causes.at(reason) + " " + issue.log)
+                 .contains(q))
             continue;
         const auto action = std::ranges::find_if(
             issue_outcomes, [&](const auto& field) { return field.second == issue.action; });
         const string result = action == issue_outcomes.end() ? "other" : action->first;
         const bool type_ok = kind.empty() || type == kind, cause_ok = cause.empty() || reason == cause,
                    outcome_ok = outcome.empty() || result == outcome;
+        if (type_ok && cause_ok && outcome_ok && (source.empty() || source == issue.source))
+            ++by_overlay[origin];
+        if (p.args.contains("repo") && !selected(p.args, "repo", origin))
+            continue;
+        if (type_ok && cause_ok && outcome_ok) {
+            ++by_source[""];
+            ++by_source[issue.source];
+        }
+        if (!source.empty() && source != issue.source)
+            continue;
         // Count alternatives with every other filter still applied.
         if (cause_ok && outcome_ok) {
             ++by_type[""];
             ++by_type[type];
         }
         if (type_ok && outcome_ok) {
-            ++by_cause[""];
-            ++by_cause[reason];
+            ++by_cause[issue.source][""];
+            ++by_cause[issue.source][reason];
         }
         if (type_ok && cause_ok) {
             ++by_outcome[""];
@@ -605,41 +967,56 @@ Reply issues(const Plan& p, const Registry& registry) {
         const string label = param(types, type, "Other");
         entries += "<article class=\"entry issue\"><div><div class=\"issue-title\"><strong>" + subject +
                    "</strong><a class=\"repo\" href=\"" + change(p, "repo", origin) + "\">" + icon("repo") +
-                   escape(origin) + "</a>" + omit_link(p, "repo", origin) + issue_link(registry, origin) +
+                   escape(origin) + "</a>" + omit_link(p, "repo", origin) + overlay_link(origin) +
                    "</div><p>" + escape(issue.message) + "</p>";
+        entries +=
+            "<small>" + escape(issue.source) + (issue.severity.empty() ? "" : " · " + escape(issue.severity));
+        if (issue.checked > 0)
+            entries += " · checked " + date(issue.checked);
+        entries += "</small>";
         if (auto log = issue.log; !log.empty())
             entries += "<details class=\"diagnostic\"><summary>Error log " + icon("down") +
                        "</summary><pre>" + escape(log) + "</pre></details>";
         entries += "</div><div class=\"outcome\"><span class=\"version " + escape(type) + "\">" + label +
-                   "</span><a href=\"" + change(p, "cause", reason) + "\">" + issue_causes.at(reason) +
+                   "</span><a href=\"" + cause_link(issue.source, reason) + "\">" + issue_causes.at(reason) +
                    "</a><small>" + escape(issue.action) + "</small></div></article>";
     }
+    s = overlay_sidebar(p, by_overlay) + "<section class=\"catalog\">";
     s += "<div class=\"line issue-totals\"><h2>Issues<span class=\"counter\">" + count(total) +
          "</span></h2><span class=\"legend\">" + count(report.indexed) + " indexed · " +
          count(report.partial) + " partial · " + count(report.skipped) + " skipped</span></div>";
-    auto facet = [&](const string& key, const Params& options, std::map<string, int>& totals, bool exclude) {
+    auto facet = [&](const string& key, const Params& options, std::map<string, int>& totals, bool exclude,
+                     const string& group = "") {
         const auto current = param(p.args, key);
-        const auto& title = labels.at(key);
-        string bar = "<nav class=\"chips directory-filters issue-facet\" aria-label=\"" + title + "\"><b>" +
+        const auto title = group.empty() ? labels.at(key) : issue_sources.at(group) + " causes";
+        string bar = "<nav class=\"chips directory-filters filter-group\" aria-label=\"" + title + "\"><b>" +
                      title + "</b>";
-        auto add = [&](const string& value, const string& title) {
-            bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + change(p, key, value) + "\"" +
-                   (current == value ? " aria-current=\"page\"" : "") + ">" + title + " " +
-                   count(totals[value]) + "</a>" +
-                   (value.empty() || !exclude ? "" : omit_link(p, key, value)) + "</span>";
+        auto add = [&](const string& value, const string& caption) {
+            const auto link = group.empty() ? change(p, key, value) : cause_link(group, value);
+            const bool active = current == value && (group.empty() || group == source);
+            bar += "<span class=\"filter-link\"><a class=\"chip\" href=\"" + link + "\"" +
+                   (active ? " aria-current=\"page\"" : "") + ">" + caption + " " + count(totals[value]) +
+                   "</a>" + (value.empty() || !exclude ? "" : omit_link(p, key, value)) + "</span>";
         };
         add("", "All");
-        for (const auto& [value, title] : options)
-            if ((totals[value] || value == current || key == "kind") &&
+        for (const auto& [value, caption] : options)
+            if ((totals[value] || (value == current && (group.empty() || group == source)) ||
+                 key == "kind") &&
                 !selected(p.args, "exclude_" + key, value))
-                add(value, title);
+                add(value, caption);
         return bar + "</nav>";
     };
-    s += facet("kind", types, by_type, true) + facet("cause", issue_causes, by_cause, true) +
-         facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
+    if (!report.qa_pending.empty())
+        s += "<p class=\"note\">Offline pkgcheck results are pending. Refresh this page later to see them.</p>";
+    s += maintenance_filters(p) + facet("source", issue_sources, by_source, true) +
+         facet("kind", types, by_type, true);
+    for (const string group : {"internal", "pkgcheck", "pkgcraft"})
+        if (by_cause.contains(group) || group == source)
+            s += facet("cause", issue_causes, by_cause[group], true, group);
+    s += facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";
-    return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section>");
+    return search_page(p, "Issues", banner, s + entries + "</div>" + pager(p, total) + "</section></div>");
 }
 
 string glsa_ranges(const std::vector<VersionRange>& rules, bool vulnerable) {
@@ -681,9 +1058,49 @@ string glsa_packages(const Advisory& row) {
     return out;
 }
 
+string news_path(const News& item) {
+    return "/news/" + encode(item.repo) + "/" + encode(item.id);
+}
+
+Reply news_article(const Plan& p, const Registry& registry) {
+    for (const auto& item : registry.news) {
+        if (p.path != "/news/" + item.repo + "/" + item.id)
+            continue;
+        string body = "<article class=\"wrap detail bulletin\"><a href=\"/news\">Overlays' news</a> · " +
+                      overlay_link(item.repo, item.repo) + "<h1>" + escape(item.title) + "</h1><p>" +
+                      escape(item.date) + " · " + escape(item.lang) + "</p>";
+        for (const auto& author : item.authors)
+            body += "<p>Author: " + escape(author) + "</p>";
+        if (!item.conditions.empty()) {
+            body += "<h2>Applies to</h2><ul>";
+            for (const auto& rule : item.conditions)
+                body += "<li>" + escape(rule) + "</li>";
+            body += "</ul>";
+        }
+        body += "<pre lang=\"" + escape(item.lang) + "\">" + escape(item.body) + "</pre>";
+        for (const auto& [lang, text] : item.translations)
+            body += "<details><summary>Translation · " + escape(lang) + "</summary><pre lang=\"" +
+                    escape(lang) + "\">" + escape(text) + "</pre></details>";
+        if (item.repo == "gentoo")
+            body += outside("https://github.com/gentoo/gentoo-news/blob/master/README",
+                            "News credits and license");
+        return {200, layout("/news", item.title, body + "</article>", p.indexed_at)};
+    }
+    throw ClientError(404, "News item not found.");
+}
+
+string news_sidebar(const Plan& p, const Registry& registry, const string& q) {
+    std::map<string, int> counts;
+    for (const auto& item : registry.news)
+        if (q.empty() || lower(item.title + " " + item.date + " " + item.repo).contains(q))
+            ++counts[item.repo];
+    return overlay_sidebar(p, counts);
+}
+
 Reply feed(const Plan& p, const Registry& registry) {
     const bool news = p.path == "/news";
-    const string title = news ? "Repository news" : "Security advisories";
+    const auto& warning = news ? registry.news_warning : registry.glsa_warning;
+    const string title = news ? "Overlays' news" : "Security advisories";
     const string q = lower(param(p.args, "q"));
     string entries;
     int total = 0, offset = (p.page - 1) * p.limit;
@@ -702,9 +1119,10 @@ Reply feed(const Plan& p, const Registry& registry) {
             if (!include(row.title + " " + row.date + " " + row.repo, row.date))
                 continue;
             entries += "<div><a class=\"repo\" href=\"" + change(p, "repo", row.repo) + "\">" + icon("repo") +
-                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + "<details><summary>" +
-                       escape(row.title) + icon("down") + "</summary><pre>" + escape(row.body) +
-                       "</pre></details></div></div>";
+                       escape(row.repo) + "</a>" + omit_link(p, "repo", row.repo) + overlay_link(row.repo) +
+                       "<h3><a href=\"" + news_path(row) + "\">" + escape(row.title) +
+                       "</a></h3><details><summary>Read here" + icon("down") + "</summary><pre>" +
+                       escape(row.body) + "</pre></details></div></div>";
         }
     } else {
         for (const auto& row : registry.glsa) {
@@ -732,12 +1150,14 @@ Reply feed(const Plan& p, const Registry& registry) {
     return search_page(
         p, title,
         hero(p, title, news ? "Filter by title, overlay or date" : "Filter by package, title or GLSA ID"),
-        "<section class=\"wrap catalog\"><div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") +
-            "<span class=\"counter\">" + count(total) + "</span></h2>" +
+        (news ? news_sidebar(p, registry, q) : string{}) + "<section class=\"wrap catalog\">" +
+            (!warning.empty() ? "<p class=\"note\">" + escape(warning) + "</p>" : string{}) +
+            "<div class=\"line\"><h2>" + string(news ? "News" : "GLSAs") + "<span class=\"counter\">" +
+            count(total) + "</span></h2>" +
             outside(news ? "https://www.gentoo.org/support/news-items/" : "https://security.gentoo.org/glsa/",
                     "Gentoo archive") +
             "</div>" + (news ? chips(p) : "") + "<div class=\"panel\">" + entries + "</div>" +
-            pager(p, total) + "</section>");
+            pager(p, total) + "</section>" + (news ? "</div>" : ""));
 }
 
 struct Listing {
@@ -776,16 +1196,7 @@ Listing listed_only(const Registry& registry, const string& name) {
 
 string source_line(const Source& source) {
     // Sources that are unsuitable for checkout (including SSH) are still useful to readers.
-    // Avoid publishing passwords from rejected URLs and CVS roots.
-    auto url = source.url;
-    if (auto suffix = url.find_first_of("?#"); suffix != string::npos)
-        url.replace(suffix, string::npos, "[redacted]");
-    if (auto at = url.find('@'); at != string::npos) {
-        auto scheme = url.find("://");
-        auto user = scheme != string::npos ? scheme + 3 : url.starts_with(":pserver:") ? 9 : 0;
-        if (url.find(':', user) < at || url.starts_with("https://") || url.starts_with("http://"))
-            url.replace(user, at - user, "[redacted]");
-    }
+    const auto& url = source.url;
     string xml = "<source type=\"" + escape(source.type) + "\"";
     if (!source.module.empty())
         xml += " module=\"" + escape(source.module) + "\"";
@@ -807,12 +1218,128 @@ string check_icon(const string& label, const std::optional<Check>& check) {
            "</span>";
 }
 
-string overlay_row(const Registry& registry, const string& name, const Repository& repo, int n) {
+// Annotations are separate nodes. Removing them restores the public definition verbatim.
+string definition_html(const Overlay& overlay, bool failed) {
+    string_view input = overlay.definition;
+    string html = "<pre class=\"definition\"><code>";
+    const bool json = overlay.custom;
+    string key, suffix;
+    size_t source = 0, feed = 0;
+    bool marked = false;
+    auto annotate = [&](bool sync) {
+        string label;
+        std::optional<Check> check;
+        if (sync && source < overlay.sources.size()) {
+            const auto& src = overlay.sources[source++];
+            label = "Sync URL " + std::to_string(source);
+            check = src.check;
+            if (!marked && !overlay.source_url.empty() && src.url == overlay.source_url &&
+                src.type == overlay.transport && src.module == overlay.source_module) {
+                marked = true;
+                suffix = "<span data-annotation class=\"synced\">" +
+                         string(failed ? " (← previous checkout)" : " (← synced via this)") + "</span>";
+            }
+        } else if (!sync && feed < overlay.feeds.size()) {
+            const auto& item = overlay.feeds[feed++];
+            label = "Feed " + std::to_string(feed);
+            check = item.check();
+        } else
+            return;
+        html += "<span data-annotation>" + check_icon(label, check) + " </span>";
+        if (check && !check->ok)
+            suffix += "<span data-annotation class=\"source-error\"> (" + escape(check->error) + ")</span>";
+    };
+    if (!overlay.sources.empty() && overlay.derived_https) {
+        html += "<span data-annotation>";
+        annotate(true);
+        html += source_line(overlay.sources.front()) + " (derived HTTPS URL)";
+        html += suffix + "\n</span>";
+        suffix.clear();
+    }
+    auto value = [&](string_view text) {
+        const auto start = text.find_first_not_of(" \r\n\t");
+        if (start == string_view::npos)
+            return string(text);
+        const auto end = text.find_last_not_of(" \r\n\t") + 1;
+        string address(text.substr(start, end - start)), label = escape(address);
+        if (key == "email" || key == "emails")
+            label = "<a href=\"mailto:" + encode(address) + "\">" + label + "</a>";
+        else if (key == "url" || key == "source" || key == "feed" || key == "feeds" || key == "url_feed" ||
+                 key == "url_homepage" || key == "homepage") {
+            if (key == "url_homepage" || key == "homepage")
+                address = overlay.homepage;
+            // Link the parsed URL but keep the original escaping for display and Copy.
+            else if (!json && key == "source" && source)
+                address = overlay.sources[source - 1].url;
+            else if (!json && key == "feed" && feed)
+                address = overlay.feeds[feed - 1].url;
+            if (!outside(address, address).empty())
+                label = "<a href=\"" + escape(address) + "\"" + new_tab + ">" + label + "</a>";
+        }
+        return string(text.substr(0, start)) + label + string(text.substr(end));
+    };
+    auto finish = [&] {
+        html += suffix;
+        suffix.clear();
+    };
+    while (!input.empty()) {
+        size_t length = 1;
+        if (json && input.front() == '"') {
+            size_t end = 1;
+            for (; end < input.size() && input[end] != '"'; ++end)
+                if (input[end] == '\\')
+                    ++end;
+            if (end >= input.size()) {
+                html += escape(input);
+                break;
+            }
+            length = end + 1;
+            auto next = input.find_first_not_of(" \t\r\n", length);
+            auto text = input.substr(1, end - 1);
+            if (next < input.size() && input[next] == ':') {
+                key = text;
+                if (key == "url" || key == "url_feed")
+                    annotate(key == "url");
+                html += "<span class=\"syntax\">" + escape(input.substr(0, length)) + "</span>";
+            } else {
+                if (key == "feeds")
+                    annotate(false);
+                html += "&quot;" + value(text) + "&quot;";
+                finish();
+            }
+        } else if (!json && input.front() == '<') {
+            auto end = input.find('>');
+            if (end == string_view::npos) {
+                html += escape(input);
+                break;
+            }
+            length = end + 1;
+            auto tag = input.substr(1, end - 1);
+            key = tag.substr(0, tag.find_first_of(" \t\r\n/"));
+            if (key == "source" || key == "feed")
+                annotate(key == "source");
+            html += "<span class=\"syntax\">" + escape(input.substr(0, length)) + "</span>";
+            if (tag == "/source" || tag == "/feed" || tag.ends_with('/'))
+                finish();
+        } else if (!json) {
+            length = std::min(input.size(), input.find('<'));
+            html += value(input.substr(0, length));
+        } else
+            html += escape(input.substr(0, 1));
+        input.remove_prefix(length);
+    }
+    return html + "</code></pre>";
+}
+
+string overlay_row(const Registry& registry, const string& name, const Overlay& repo, int n, bool expanded,
+                   int64_t now) {
     const auto listing = n ? Listing{} : listed_only(registry, name);
     const bool failed = contains(registry.failed, name);
-    string row = "<details class=\"overlay\"><summary><span class=\"overlay-info\"><span "
+    string row = string("<details class=\"overlay\"") + (expanded ? " open" : "") +
+                 "><summary><span class=\"overlay-info\"><span "
                  "class=\"overlay-title\"><strong>" +
                  escape(name) + "</strong>";
+    row += maintenance_tags(registry, name, now);
     if (repo.custom || repo.official)
         row += "<span class=\"version\">" + string(repo.custom ? "Custom" : "Official") + "</span>";
     const auto link = repository_url(registry, name);
@@ -832,7 +1359,7 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
         row += "<span>Feed";
         for (size_t i = 0; i < repo.feeds.size(); ++i) {
             const auto& feed = repo.feeds[i];
-            row += " " + check_icon("Feed " + std::to_string(i + 1), Check{feed.ok, feed.error});
+            row += " " + check_icon("Feed " + std::to_string(i + 1), feed.check());
         }
         row += "</span>";
     }
@@ -850,21 +1377,26 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
         row += "<pre>" + escape(listing.log) + "</pre>";
     if (n && failed)
         row += "<p>Sync failed. The index uses a previous checkout.</p>";
+    if (!repo.definition.empty())
+        row += definition_html(repo, failed);
     bool feed_error = false;
     for (const auto& feed : repo.feeds) {
-        const auto anchor = outside(feed.url, feed.url);
-        row += "<span class=\"feed-link\">" + check_icon("Feed", Check{feed.ok, feed.error}) +
-               (anchor.empty() ? "Invalid feed URL" : anchor) + "</span>";
-        if (!feed.ok) {
+        if (repo.definition.empty()) {
+            const auto anchor = outside(feed.url, feed.url);
+            row += "<span class=\"feed-link\">" + check_icon("Feed", feed.check()) +
+                   (anchor.empty() ? "Invalid feed URL" : anchor) + "</span>";
+        }
+        if (feed.ok == false) {
             feed_error = true;
-            row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";
+            if (repo.definition.empty())
+                row += "<small class=\"feed-error\">Feed check failed. " + escape(feed.error) + "</small>";
         }
     }
     if (failed || feed_error || (!n && contains(registry.selected, name)))
         row += "<a href=\"" + href("/issues", {{"repo", name}}) + "\">View overlay issues</a>";
     if (repo.sources.empty())
         row += "<p>No sources listed.</p>";
-    else {
+    else if (repo.definition.empty()) {
         row += "<pre class=\"sources\"><code>";
         bool marked = false;
         for (size_t i = 0; i < repo.sources.size(); ++i) {
@@ -887,6 +1419,23 @@ string overlay_row(const Registry& registry, const string& name, const Repositor
     return row + "</div></details>";
 }
 
+string localized(const Params& texts, const string& english = {}) {
+    if (texts.empty() && english.empty())
+        return {};
+    string first = !english.empty() || texts.contains("en") ? "en" : texts.begin()->first;
+    string result = "<p lang=\"" + escape(first) + "\">" + (first == "en" ? "" : "[" + escape(first) + "] ") +
+                    escape(english.empty() ? texts.at(first) : english) + "</p>";
+    string more;
+    for (const auto& [language, text] : texts) {
+        if (language != first)
+            more += "<p lang=\"" + escape(language) + "\"><b>" + escape(language) + "</b> · " + escape(text) +
+                    "</p>";
+    }
+    if (!more.empty())
+        result += "<details><summary>Translations</summary>" + more + "</details>";
+    return result;
+}
+
 Reply directory(const Plan& p, const Data& data, const Registry& registry) {
     const bool overlays = p.directory == "repo", flags = p.directory == "flags";
     string title = overlays ? "Overlays" : flags ? "USE flags" : "Categories";
@@ -898,6 +1447,13 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
             values[f.value] = f.count;
     const auto& entries = registry.repos;
     const auto& descriptions = registry.flags;
+    const auto translations = [&](const string& name) -> const Params& {
+        static const Params empty;
+        const auto id = key + ":" + name;
+        if (registry.report && registry.report->descriptions.contains(id))
+            return registry.report->descriptions.at(id);
+        return empty;
+    };
     int indexed = 0, listed = 0;
     if (overlays)
         for (auto& [k, v] : entries)
@@ -907,9 +1463,10 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
     auto description = [&](const string& name) -> string {
         if (overlays && entries.contains(name))
             return entries.at(name).description;
-        if (flags && descriptions.contains(name))
-            return descriptions.at(name);
-        return "";
+        string words = flags ? param(descriptions, name) : "";
+        for (const auto& [_, text] : translations(name))
+            words += " " + text;
+        return words;
     };
     const auto status = param(p.args, "status");
     int customCount = 0, laymanCount = 0;
@@ -917,6 +1474,8 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
         if (!q.empty() && lower(name + " " + description(name)).find(q) == string::npos)
             continue;
         if (overlays) {
+            if (!maintenance_matches(p, registry, name) || !matches(p.args, "repo", name))
+                continue;
             const bool custom = entries.contains(name) && entries.at(name).custom;
             const bool status_matches = status.empty() || status == (n ? "indexed" : "listed");
             if (status_matches)
@@ -955,21 +1514,25 @@ Reply directory(const Plan& p, const Data& data, const Registry& registry) {
              link("source", "custom", "Custom", customCount) + "</nav>";
     } else
         s += "<span class=\"legend\">Packages</span></div>";
+    if (overlays)
+        s += maintenance_filters(p);
     s += chips(p) + "<div class=\"panel\">";
     int start = (p.page - 1) * p.limit;
     for (int i = start; i < std::min(int(keys.size()), start + p.limit); i++) {
         const auto& name = keys.at(i);
         int n = values.at(name);
         if (overlays) {
-            static const Repository unknown;
-            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n);
+            static const Overlay unknown;
+            s += overlay_row(registry, name, entries.contains(name) ? entries.at(name) : unknown, n,
+                             p.args.contains("repo") && keys.size() == 1, p.now);
             continue;
         }
-        s += "<div class=\"entry\"><div><a href=\"" +
-             (flags ? href("/", {{key, name}}) : category_url(name)) + "\">" + escape(name) + "</a>";
-        auto desc = description(name);
-        if (!desc.empty())
-            s += "<p>" + escape(desc) + "</p>";
+        s += "<div class=\"entry\">";
+        if (!flags)
+            s += category_icon(name);
+        s += "<div class=\"primary\"><a href=\"" + (flags ? href("/", {{key, name}}) : category_url(name)) +
+             "\">" + escape(name) + "</a>";
+        s += localized(translations(name), flags ? param(descriptions, name) : "");
         s += "</div><small>" + count(n) + "</small></div>";
     }
     if (start >= int(keys.size()))
@@ -983,12 +1546,10 @@ string metadata(const string& label, const string& value) {
         return "";
     return "<dt>" + label + "</dt><dd>" + value + "</dd>";
 }
-string version(const Package& item, const Registry& registry) {
+string version(const Package& item, const Registry& registry, int64_t now) {
     string id = escape(item.id), repo = item.repo, path = "/ebuild/" + id;
-    string link = outside(repository_url(registry, repo), repo);
+    string link = overlay_link(repo, repo) + maintenance_tags(registry, repo, now);
     const auto filter = href("/", {{"repo", repo}});
-    if (link.empty())
-        link = "<a href=\"" + filter + "\">" + escape(repo) + "</a>";
     string out =
         "<details id=\"v" + id +
         "\" class=\"panel release\"><summary class=\"release-head\">"
@@ -1010,8 +1571,18 @@ string version(const Package& item, const Registry& registry) {
                "\">Conflicting KEYWORDS</a>";
     bool partial = item.partial;
     if (partial)
-        out += "<a class=\"warning\" href=\"" + href("/issues", {{"repo", repo}}) + "\">Partial metadata</a>";
+        out += "<a class=\"warning partial\" href=\"" +
+               href("/issues", {{"repo", repo}, {"q", item.atom + "-" + item.version}}) +
+               "\">Partial metadata</a>";
     out += "</div><dl>";
+    if (!item.longdescriptions.empty())
+        out += metadata("Description", localized(item.longdescriptions));
+    for (const auto& person : item.maintainers) {
+        string contact = escape(person.name);
+        if (!person.email.empty())
+            contact += " <a href=\"mailto:" + encode(person.email) + "\">" + escape(person.email) + "</a>";
+        out += metadata("Maintainer", contact);
+    }
     string archs, flags, links;
     for (auto& v : item.keywords) {
         auto kw = v;
@@ -1058,14 +1629,14 @@ string details_page(const Plan& p, const Data& data, const Registry& registry) {
         throw ClientError(404, "Version page not found.");
     const auto& item = rows.at(0);
     string atom = item.atom;
-    string s = "<div class=\"wrap detail\"><a href=\"/\">Packages</a> / <a href=\"" +
-               category_url(item.category) + "\">" + escape(item.category) + "</a>" + "<h1>" +
-               escape(item.name) + "</h1><p>" + escape(item.description) +
-               "</p><div class=\"line\"><h2>Ebuilds <span class=\"counter\">" + count(data.found) +
-               "</span></h2><a href=\"" + href("/", {{"dep", atom}}) + "\"" + new_tab +
+    string s = string("<div class=\"wrap detail\"") + (data.found <= 2 ? " data-auto-expand" : "") +
+               "><a href=\"/\">Packages</a> / <a href=\"" + category_url(item.category) + "\">" +
+               escape(item.category) + "</a>" + "<h1>" + escape(item.name) + "</h1><p>" +
+               escape(item.description) + "</p><div class=\"line\"><h2>Ebuilds <span class=\"counter\">" +
+               count(data.found) + "</span></h2><a href=\"" + href("/", {{"dep", atom}}) + "\"" + new_tab +
                ">Reverse dependencies " + icon("arrow") + "</a></div>";
     for (auto& row : rows)
-        s += version(row, registry);
+        s += version(row, registry, p.now);
     s += "<a href=\"" + href("/glsa", {{"q", atom}}) + "\"" + new_tab + ">Search security advisories " +
          icon("arrow") + "</a>";
     const string description =
@@ -1083,13 +1654,13 @@ Reply source(const Plan& p, const Package& d) {
         throw ClientError(400, "Invalid ebuild filename.");
     if (param(p.args, "download") == "1")
         return {200, d.source.value(), "text/plain; charset=utf-8", filename};
-    return {200,
-            layout("/", filename,
-                   "<div class=\"wrap detail\"><a href=\"" + package_url(d) + "\">" + escape(d.atom) +
-                       "</a><div class=\"line\"><h2>" + escape(filename) + "</h2><a href=\"" +
-                       href(p.path, {{"download", "1"}}) + "\">" + icon("download") +
-                       "Download</a></div><pre class=\"panel\">" + escape(d.source.value()) + "</pre></div>",
-                   p.indexed_at)};
+    return {200, layout("/", filename,
+                        "<div class=\"wrap detail\"><a href=\"" + package_url(d) + "\">" + escape(d.atom) +
+                            "</a><div class=\"line\"><h2>" + escape(filename) + "</h2><a href=\"" +
+                            href(p.path, {{"download", "1"}}) + "\">" + icon("download") +
+                            "Download</a></div><pre class=\"panel\"><code>" + escape(d.source.value()) +
+                            "</code></pre></div>",
+                        p.indexed_at)};
 }
 Reply about(const Plan& p) {
     string body = R"(<article class="wrap about">
@@ -1124,6 +1695,11 @@ Reply render(const Plan& p, const Data& data, const Registry& registry) {
         return about(p);
     if (p.path == "/search.js")
         return {200, search_js, "text/javascript; charset=utf-8"};
+    if (p.path == "/color.woff2")
+        return {200, string(reinterpret_cast<const char*>(color_icons), sizeof(color_icons)), "font/woff2"};
+    if (p.path == "/icons.woff2")
+        return {200, string(reinterpret_cast<const char*>(package_icons), sizeof(package_icons)),
+                "font/woff2"};
     if (p.path == "/style.css")
         return {200, style, "text/css; charset=utf-8"};
     if (p.path == "/blocks.svg")
@@ -1136,6 +1712,8 @@ Reply render(const Plan& p, const Data& data, const Registry& registry) {
         return {200, details_page(p, data, registry)};
     if (p.path == "/issues")
         return issues(p, registry);
+    if (p.path.starts_with("/news/"))
+        return news_article(p, registry);
     if (p.path == "/news" || p.path == "/glsa")
         return feed(p, registry);
     if (!p.directory.empty())

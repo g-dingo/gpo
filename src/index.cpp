@@ -11,6 +11,7 @@ Schema schema(const string& name) {
     };
     add("atom", "string", true);
     add("name", "string");
+    result.fields.push_back({"version", "string", true, Names{".", "_", "-"}, Names{"/"}});
     add("alpha", "int32");
     add("description", "string");
     add("category", "string", true);

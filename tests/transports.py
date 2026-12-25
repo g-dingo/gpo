@@ -1,6 +1,7 @@
 """Exercise the production clients against isolated loopback servers."""
 import contextlib
 import functools
+import fcntl
 import http.server
 import json
 import os
@@ -89,6 +90,11 @@ class Registry(http.server.SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/feed.atom")
             self.end_headers()
+        elif self.path in ("/bad-redirect", "/missing-location"):
+            self.send_response(302)
+            if self.path == "/bad-redirect":
+                self.send_header("Location", "https://[")
+            self.end_headers()
         elif self.path == "/too-big":
             self.send_response(200)
             self.send_header("Content-Length", str(4 * 1024 * 1024 + 1))
@@ -133,6 +139,7 @@ def connection_timeout_test(base):
                                  "--list", "--state", base / "tls-timeout", "--connect-timeout", "1",
                                  "--sync-timeout", "10"], capture_output=True, timeout=5, env=ENV)
     assert result.returncode and b"HTTP connection timed out" in result.stderr, result.stderr
+    assert b"Exception handled" not in result.stderr, result.stderr
 
 
 def process_timeout_test(base):
@@ -142,11 +149,13 @@ def process_timeout_test(base):
     tools.mkdir()
     git = tools / "git"
     git.write_text("""#!/usr/bin/env python3
-import os, signal, sys, time
+import fcntl, os, signal, sys, time
 from pathlib import Path
 assert os.getpgrp() == os.getpid()
 mode = sys.argv[-2].rsplit("/", 1)[-1]
 if mode == "status":
+    os.write(1, b"x" * 100000)
+    os.write(2, b"simulated error")
     sys.exit(124)
 if mode in ("pipes", "shutdown"):
     if os.fork():
@@ -157,7 +166,10 @@ if mode in ("pipes", "shutdown"):
 else:
     os.close(1)
     os.close(2)
-Path(os.environ["RECORD"], mode).write_text(str(os.getpid()))
+record = Path(os.environ["RECORD"], mode)
+lock = record.with_suffix(".lock").open("w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+record.write_text(str(os.getpid()))
 time.sleep(20)
 """)
     git.chmod(0o755)
@@ -171,8 +183,12 @@ time.sleep(20)
     start = time.monotonic()
     proc = subprocess.run(["gpo-sync", "--xml", manifest, "--state", base / "timeout-state",
                            "--sync-timeout", "1", "gentoo"], timeout=8, capture_output=True,
-                          env={**ENV, "PATH": f"{tools}:{ENV['PATH']}", "RECORD": str(tools)})
+                          env={**ENV, "PATH": f"{tools}:{ENV['PATH']}", "RECORD": str(tools),
+                               "GPO_SYNC_LOG_LEVEL": "trace_l2"})
     assert proc.returncode == 1 and proc.stderr.count(b"git clone (timed out)") == 2, proc.stderr
+    assert b"stacktrace" not in proc.stderr, proc.stderr
+    assert b"sync.git clone" in proc.stderr and b"stdout:" in proc.stderr and b"stderr:" in proc.stderr
+    assert b"simulated error" in proc.stderr
     assert b"exit status 124" in proc.stderr and time.monotonic() - start < 7
     # Simulate a Compose stop while a helper is still holding both pipes.
     manifest.write_text('<repositories><repo><name>gentoo</name>'
@@ -192,15 +208,16 @@ time.sleep(20)
 
     for mode in ("pipes", "closed", "shutdown"):
         pid = (tools / mode).read_text()
-        for _ in range(25):
-            try:
-                if Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
+        # An exited child releases the lock even before the system reaps it.
+        with (tools / (mode + ".lock")).open() as lock:
+            for _ in range(25):
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
-            except FileNotFoundError:
-                break
-            time.sleep(0.02)
-        else:
-            raise AssertionError(f"Child {pid} survived cancellation")
+                except BlockingIOError:
+                    time.sleep(0.02)
+            else:
+                raise AssertionError(f"Child {pid} survived cancellation")
 
 
 def git_priority_test(base, sources):
@@ -294,7 +311,16 @@ def refresh_test(base, state, sources):
     assert set(history["added"].values()) == {1700000000}
     assert not (state / "history/gentoo.git").exists()
     report = json.loads((state / "registry.json").read_text())
-    checks = [s["check"] for s in report["repos"]["unselected"]["sources"]]
+    assert all(s.get("check") is None for s in report["repos"]["unselected"]["sources"])
+    assert not (state / "repos/unselected").exists()
+
+    # The same URLs still receive checks when listed as alternate Gentoo sources.
+    original = manifest.read_text()
+    manifest.write_text(original.replace("</repo><repo><name>unselected</name>", ""))
+    run(base, *command)
+    manifest.write_text(original)
+    report = json.loads((state / "registry.json").read_text())
+    checks = [s["check"] for s in report["repos"]["gentoo"]["sources"][1:]]
     assert [c["ok"] for c in checks] == [True] * len(sources) + [False, False], checks
     assert "SSH" in checks[-1]["error"]
     assert not (state / "repos/unselected").exists()
@@ -403,6 +429,7 @@ def test(base, services):
                                capture_output=True, env=env, timeout=15)
         assert (check.returncode == 0) == success, (url, check.stderr)
         assert check.returncode >= 0
+        assert b"Exception handled" not in check.stderr, check.stderr
         if url.endswith("/downgrade"):
             assert b"Refused HTTPS downgrade" in check.stderr
     # Custom definitions use the same validated transports as the XML.
@@ -414,6 +441,12 @@ def test(base, services):
         {"name": "other-git", "url": sources["gentoo"][1]}]))
     custom = ["gpo-sync", "--xml", registry, "--state", state, "--list", "--custom-overlays", extra]
     listed = subprocess.check_output(custom, env=ENV, timeout=15)
+    for level in ("trace_l3", "trace_l2", "trace_l1", "debug", "info", "notice", "warning", "error", "critical", "none"):
+        assert subprocess.check_output(custom, env={**ENV, "GPO_LOG_LEVEL": "invalid",
+                                                   "GPO_SYNC_LOG_LEVEL": level}, timeout=15) == listed
+    for level in ("backtrace", "invalid"):
+        assert subprocess.run(custom, env={**ENV, "GPO_LOG_LEVEL": level},
+                              capture_output=True, timeout=15).returncode == 1
     assert all(name in listed for name in (b"other-cvs", b"other-hg", b"other-git"))
     # Validate the same flags that gpo-job passes, including precedence over
     # standalone environment defaults. --list keeps these checks offline.
@@ -427,6 +460,7 @@ def test(base, services):
     bad = subprocess.run([*custom, "--jobs", "17"], env=ENV, capture_output=True, timeout=15)
     assert bad.returncode == 1 and b"GPO_JOBS" in bad.stderr
     for bad in [{"name": "gentoo", "url": "https://example.org/kit"},
+                {"name": "bad", "url": "https://example.org/kit", "url_homepage": "example.org/kit"},
                 {"name": "bad", "url": "https://user:pass@example.org/kit"},
                 {"name": "bad", "url": "file:///tmp/kit"},
                 {"name": "bad", "type": "cvs", "url": "user@host:/root", "module": "../../escape"},
@@ -435,10 +469,13 @@ def test(base, services):
         assert subprocess.run(custom, env=ENV, capture_output=True, timeout=15).returncode == 1
 
     args = ("gpo-sync", "--xml", base_url + "/start", "--state", state, "--rsync", "--jobs", "3", "all")
-    run(base, *args)
+    logged = subprocess.run(args, cwd=base, env=ENV, capture_output=True, check=True, timeout=100)
+    assert b"Syncing gentoo via git " in logged.stderr and b"Synced gentoo via git in " in logged.stderr
     result = json.loads((state / "registry.json").read_text())
     assert result["selected"][0] == "gentoo"
     assert not result["history_errors"], result["history_errors"]
+    assert not any(b"feed_worker" in line and b"Exception handled" in line
+                   for line in logged.stderr.splitlines()), logged.stderr
     checked = result["repos"]["gentoo"]["feeds"]
     assert [f["ok"] for f in checked] == [True, True] + [False] * 6, checked
     assert "valid RSS or Atom" in checked[2]["error"]
@@ -484,10 +521,16 @@ def test(base, services):
     git_priority_test(base, sources)
     mirror_test(base, sources["gentoo"][1])
     refresh_test(base, state, sources)
-    # A redirect cycle must fail without overwriting the working registry.
-    failed = subprocess.run(["gpo-sync", "--xml", base_url + "/loop", "--list", "--state", state],
-                            env=ENV, capture_output=True, timeout=10)
-    assert failed.returncode and b"Too many HTTP redirects" in failed.stderr, failed.stderr
+    # Expected registry failures must preserve the published data and avoid exception logs.
+    before = (state / "registry.json").read_bytes()
+    for path, error in [("/loop", b"Too many HTTP redirects"), ("/gone", b"HTTP 404"),
+                        ("/bad-redirect", b"Invalid HTTP redirect location"),
+                        ("/missing-location", b"HTTP redirect without Location")]:
+        failed = subprocess.run(["gpo-sync", "--xml", base_url + path, "--list", "--state", state],
+                                env=ENV, capture_output=True, timeout=10)
+        assert failed.returncode == 1 and error in failed.stderr, failed.stderr
+        assert b"Exception handled" not in failed.stderr, failed.stderr
+        assert (state / "registry.json").read_bytes() == before
     print("Verified git://, HTTP Git, Mercurial, CVS, rsync, TLS, feeds, dates, worker ordering, URL probes and rewritten Git history.")
 
 

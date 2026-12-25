@@ -15,7 +15,31 @@ bool matches(const Query& args, const string& key, const string& value) {
     return (!args.contains(key) || selected(args, key, value)) && !selected(args, "exclude_" + key, value);
 }
 
-const Params issue_causes{{"sync", "Sync failures"},
+const Params issue_sources{{"pkgcheck", "pkgcheck"}, {"pkgcraft", "pkgcraft"}, {"internal", "Internal"}};
+const Params issue_causes{{"qa-url", "Upstream URLs"},
+                          {"qa-manifest", "Manifests"},
+                          {"qa-style", "Ebuild style"},
+                          {"qa-metadata", "Package metadata"},
+                          {"qa-deps", "Package dependencies"},
+                          {"qa-maintainers", "Maintainers"},
+                          {"qa-license", "Licenses"},
+                          {"qa-keywords", "Keywords and stabilization"},
+                          {"qa-use", "USE flags"},
+                          {"qa-eapi", "EAPI"},
+                          {"qa-eclass", "Eclasses"},
+                          {"qa-profiles", "Profiles"},
+                          {"qa-fetch", "Source URIs and mirrors"},
+                          {"qa-patches", "Patches and files"},
+                          {"qa-language", "Language targets"},
+                          {"qa-shell", "Shell and phases"},
+                          {"qa-repo", "Repository layout"},
+                          {"qa-security", "Vulnerable packages"},
+                          {"qa-accounts", "System accounts"},
+                          {"qa-git", "Git commits"},
+                          {"qa-versions", "Versions and moves"},
+                          {"qa-check", "Other QA checks"},
+                          {"qa-scan", "QA scan failures"},
+                          {"sync", "Sync failures"},
                           {"feed", "Feeds"},
                           {"history", "History and dates"},
                           {"empty", "Empty overlays"},
@@ -35,11 +59,11 @@ const Params issue_causes{{"sync", "Sync failures"},
                           {"metadata", "Metadata"},
                           {"generation", "Metadata generation"},
                           {"other", "Other"}};
-const Params issue_outcomes{{"skipped", "Skipped"},        {"partial", "Partial"},
-                            {"indexed", "Indexed"},        {"adapted", "Adapted"},
-                            {"reused", "Reused checkout"}, {"feed", "Feed unavailable"},
-                            {"cached", "Cached dates"},    {"undated", "No dates"},
-                            {"omitted", "Dates omitted"},  {"other", "Other"}};
+const Params issue_outcomes{
+    {"reported", "Reported"},     {"skipped", "Skipped"},     {"partial", "Partial"},
+    {"indexed", "Indexed"},       {"adapted", "Adapted"},     {"reused", "Reused checkout"},
+    {"feed", "Feed unavailable"}, {"cached", "Cached dates"}, {"undated", "No dates"},
+    {"omitted", "Dates omitted"}, {"other", "Other"}};
 
 string architecture(const string& keyword) {
     return keyword.starts_with('~') || keyword.starts_with('-') ? keyword.substr(1) : keyword;
@@ -50,15 +74,17 @@ static const Params fields{
 
 static bool filter_key(const string& key) {
     return fields.contains(key) || (key.starts_with("exclude_") && fields.contains(key.substr(8))) ||
-           key == "exclude_kind" || key == "exclude_source" || key == "exclude_cause";
+           key == "maintenance" || key == "exclude_maintenance" || key == "exclude_kind" ||
+           key == "exclude_source" || key == "exclude_cause";
 }
 
 string encode(string_view v) {
     constexpr char digits[] = "0123456789ABCDEF";
     string out;
-    for (unsigned char c : v) {
+    for (char ch : v) {
+        const auto c = static_cast<unsigned char>(ch);
         if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~')
-            out += c;
+            out += ch;
         else {
             out += '%';
             out += digits[c >> 4];
@@ -117,14 +143,14 @@ string access_target(string_view target) {
     return out;
 }
 
-static string decode(string_view in, bool form = true) {
+static std::expected<string, ClientError> decode(string_view in, bool form = true) {
     string out;
     for (size_t i = 0; i < in.size(); ++i) {
-        unsigned char c = in[i];
+        auto c = static_cast<unsigned char>(in[i]);
         if (c == '%') {
-            if (i + 2 >= in.size() || !std::isxdigit((unsigned char)in[i + 1]) ||
-                !std::isxdigit((unsigned char)in[i + 2]))
-                throw ClientError(400, "Invalid URL encoding.");
+            if (i + 2 >= in.size() || !std::isxdigit(static_cast<unsigned char>(in[i + 1])) ||
+                !std::isxdigit(static_cast<unsigned char>(in[i + 2])))
+                return std::unexpected(ClientError(400, "Invalid URL encoding."));
             unsigned int n{};
             std::from_chars(in.data() + i + 1, in.data() + i + 3, n, 16);
             c = static_cast<unsigned char>(n);
@@ -132,11 +158,11 @@ static string decode(string_view in, bool form = true) {
         } else if (form && c == '+')
             c = ' ';
         if (c < 32 || c == 127)
-            throw ClientError(400, "Invalid control character.");
+            return std::unexpected(ClientError(400, "Invalid control character."));
         out += static_cast<char>(c);
     }
     if (!valid_utf8(out))
-        throw ClientError(400, "Invalid UTF-8.");
+        return std::unexpected(ClientError(400, "Invalid UTF-8."));
     return out;
 }
 
@@ -165,16 +191,19 @@ static bool valid_filter(const string& key, const string& value) {
         auto arch = architecture(value);
         return component(arch) && std::isalnum(static_cast<unsigned char>(arch.front()));
     }
+    if (key == "maintenance")
+        return value == "archived" || value == "unmaintained";
     if (key == "cause")
         return issue_causes.contains(value);
     if (key == "kind")
-        return value == "invalid" || value == "unavailable" || value == "compatibility";
+        return value == "invalid" || value == "unavailable" || value == "compatibility" || value == "qa";
     if (key == "source")
-        return value == "layman" || value == "custom";
+        return issue_sources.contains(value) || value == "layman" || value == "custom";
     return component(value);
 }
 
-static void add_filters(Query& args, const string& key, string_view values, size_t& count) {
+static std::expected<void, ClientError> add_filters(Query& args, const string& key, string_view values,
+                                                    size_t& count) {
     const auto name = key.starts_with("exclude_") ? key.substr(8) : key;
     // Accept repeated form controls and comma-separated lists in bookmarked URLs.
     for (;;) {
@@ -186,7 +215,7 @@ static void add_filters(Query& args, const string& key, string_view values, size
             part.remove_suffix(1);
         string value(part);
         if (!valid_filter(name, value))
-            throw ClientError(400, "Invalid filter value.");
+            return std::unexpected(ClientError(400, "Invalid filter value."));
         if (key == "exclude_arch")
             value = architecture(value);
         if (key == "arch" && !selected(args, key, value)) {
@@ -197,13 +226,14 @@ static void add_filters(Query& args, const string& key, string_view values, size
         }
         if (!selected(args, key, value)) {
             if (++count > 48)
-                throw ClientError(400, "Too many filter values.");
+                return std::unexpected(ClientError(400, "Too many filter values."));
             args.emplace(key, value);
         }
         if (comma == string_view::npos)
             break;
         values.remove_prefix(comma + 1);
     }
+    return {};
 }
 
 static string package_filters(const Query& args) {
@@ -248,12 +278,52 @@ static string package_filters(const Query& args) {
     return filters;
 }
 
-Plan plan(string_view target, const string& collection) {
+string package_sort(const Query& args) {
+    return param(args, "sort", param(args, "q", "*") == "*" ? "first_seen" : "relevance");
+}
+
+// Parse pasted Gentoo ebuild identifiers separately from ordinary full-text queries.
+static string ebuild_filter(string query) {
+    if (query.starts_with('='))
+        query.erase(0, 1);
+    const auto separator = query.find("::");
+    string repo;
+    if (separator != string::npos) {
+        repo = query.substr(separator + 2);
+        if (!component(repo))
+            return {};
+        query.resize(separator);
+    }
+    if (!valid_atom(query))
+        return {};
+    string version;
+    const auto slash = query.find('/');
+    for (auto i = query.rfind('-'); i != string::npos && i > slash + 1; i = query.rfind('-', i - 1)) {
+        if (query[i + 1] >= '0' && query[i + 1] <= '9') {
+            version = query.substr(i + 1);
+            query.resize(i);
+            break;
+        }
+    }
+    if (repo.empty() && version.empty())
+        return {};
+    string clause = "atom:=`" + query + "`";
+    if (!version.empty())
+        clause += " && version:=`" + version + "`";
+    if (!repo.empty())
+        clause += " && repo:=`" + repo + "`";
+    return clause;
+}
+
+std::expected<Plan, ClientError> parse_request(string_view target, const string& collection) {
     if (target.empty() || target[0] != '/' || target.size() > 4096)
-        throw ClientError(400, "Invalid request target.");
+        return std::unexpected(ClientError(400, "Invalid request target."));
     Plan p;
     auto split = target.find('?');
-    p.path = decode(target.substr(0, split), false);
+    auto path = decode(target.substr(0, split), false);
+    if (!path)
+        return std::unexpected(path.error());
+    p.path = std::move(*path);
     p.has_query = split != string_view::npos;
     if (p.path.size() > 1 && p.path.back() == '/')
         p.path.pop_back();
@@ -266,13 +336,20 @@ Plan plan(string_view target, const string& collection) {
         auto pair = query.substr(0, sep);
         auto eq = pair.find('=');
         if (eq != string_view::npos) {
-            auto k = decode(pair.substr(0, eq)), v = decode(pair.substr(eq + 1));
+            auto key = decode(pair.substr(0, eq)), value = decode(pair.substr(eq + 1));
+            if (!key)
+                return std::unexpected(key.error());
+            if (!value)
+                return std::unexpected(value.error());
+            auto& k = *key;
+            auto& v = *value;
             if (v.size() > 300)
-                throw ClientError(400, "Search parameter is too long.");
+                return std::unexpected(ClientError(400, "Search parameter is too long."));
             if (v.empty()) {
                 p.empty_filter |= filter_key(k);
             } else if (filter_key(k)) {
-                add_filters(p.args, k, v, filter_count);
+                if (auto result = add_filters(p.args, k, v, filter_count); !result)
+                    return std::unexpected(result.error());
             } else {
                 p.args.erase(k);
                 p.args.emplace(k, v);
@@ -286,7 +363,7 @@ Plan plan(string_view target, const string& collection) {
     std::erase_if(p.args, [&](const auto& arg) {
         if (arg.first == "arch")
             return selected(p.args, "exclude_arch", architecture(arg.second));
-        return (fields.contains(arg.first) || arg.first == "cause") &&
+        return (fields.contains(arg.first) || arg.first == "cause" || arg.first == "maintenance") &&
                selected(p.args, "exclude_" + arg.first, arg.second);
     });
     if (p.path == "/" && p.args.contains("cycle_arch")) {
@@ -294,7 +371,7 @@ Plan plan(string_view target, const string& collection) {
         // controls. Redirect to a bookmarkable URL so reloading is idempotent.
         const string arch = param(p.args, "cycle_arch");
         if (!valid_filter("arch", arch) || architecture(arch) != arch)
-            throw ClientError(400, "Invalid architecture.");
+            return std::unexpected(ClientError(400, "Invalid architecture."));
         const bool excluded = selected(p.args, "exclude_arch", arch);
         const bool testing = selected(p.args, "arch", "~" + arch);
         const bool stable = selected(p.args, "arch", arch);
@@ -305,7 +382,7 @@ Plan plan(string_view target, const string& collection) {
         });
         if (!excluded) {
             if (filter_count >= 48 && !testing && !stable && !disabled)
-                throw ClientError(400, "Too many filter values.");
+                return std::unexpected(ClientError(400, "Too many filter values."));
             p.args.emplace(disabled ? "exclude_arch" : "arch", disabled || testing ? arch
                                                                : stable            ? "-" + arch
                                                                                    : "~" + arch);
@@ -315,7 +392,7 @@ Plan plan(string_view target, const string& collection) {
         p.empty_filter = true;
     }
     if (p.path == "/search.js" || p.path == "/style.css" || p.path == "/blocks.svg" ||
-        p.path == "/favicon.svg") {
+        p.path == "/favicon.svg" || p.path == "/icons.woff2" || p.path == "/color.woff2") {
         p.asset = true;
         return p;
     }
@@ -324,7 +401,9 @@ Plan plan(string_view target, const string& collection) {
         p.args.emplace("sort", "updated");
         return p;
     }
-    if (p.path == "/about")
+    if (p.path.starts_with("/news/"))
+        return p;
+    if (p.path == "/about" || p.path == "/api/filters")
         return p;
     const auto base = "/collections/" + collection;
     if (p.path == "/healthz") {
@@ -334,7 +413,7 @@ Plan plan(string_view target, const string& collection) {
     if (p.path.starts_with("/ebuild/")) {
         auto id = p.path.substr(8);
         if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != string::npos)
-            throw ClientError(404, "Ebuild not found.");
+            return std::unexpected(ClientError(404, "Ebuild not found."));
         p.source = true;
         p.target = base + "/documents/" + id;
         return p;
@@ -342,17 +421,24 @@ Plan plan(string_view target, const string& collection) {
     if (auto page = param(p.args, "page"); !page.empty()) {
         auto [end, ec] = std::from_chars(page.data(), page.data() + page.size(), p.page);
         if (ec != std::errc{} || end != page.data() + page.size() || p.page < 1 || p.page > 100000)
-            throw ClientError(400, "Invalid page.");
+            return std::unexpected(ClientError(400, "Invalid page."));
+    }
+    if (p.path == "/issues" || p.path == "/overlays") {
+        for (const auto& [key, value] : p.args)
+            if ((key == "source" || key == "exclude_source") &&
+                !(p.path == "/issues" ? issue_sources.contains(value)
+                                      : value == "custom" || value == "layman"))
+                return std::unexpected(ClientError(400, "Invalid source."));
     }
     if (p.path == "/news" || p.path == "/glsa" || p.path == "/issues") {
         if (p.path == "/issues") {
             auto k = param(p.args, "kind");
             if (!k.empty() && !valid_filter("kind", k))
-                throw ClientError(400, "Invalid issue type.");
+                return std::unexpected(ClientError(400, "Invalid issue type."));
             if (p.args.contains("cause") && !issue_causes.contains(param(p.args, "cause")))
-                throw ClientError(400, "Invalid issue cause.");
+                return std::unexpected(ClientError(400, "Invalid issue cause."));
             if (p.args.contains("outcome") && !issue_outcomes.contains(param(p.args, "outcome")))
-                throw ClientError(400, "Invalid issue outcome.");
+                return std::unexpected(ClientError(400, "Invalid issue outcome."));
         }
         p.directory = p.path.substr(1);
         p.limit = 25;
@@ -363,17 +449,14 @@ Plan plan(string_view target, const string& collection) {
     else if (p.path == "/use")
         p.directory = "flags";
     else if (p.path == "/overlays") {
-        auto source = param(p.args, "source");
-        if (!source.empty() && !valid_filter("source", source))
-            throw ClientError(400, "Invalid overlay source.");
         auto status = param(p.args, "status");
         if (!status.empty() && status != "listed" && status != "indexed")
-            throw ClientError(400, "Invalid overlay status.");
+            return std::unexpected(ClientError(400, "Invalid overlay status."));
         p.directory = "repo";
     } else if (p.path == "/api/package" || (!p.api && valid_atom(p.path.substr(1)))) {
         auto key = p.api ? param(p.args, "atom") : p.path.substr(1);
         if (!valid_atom(key))
-            throw ClientError(400, "Expected category/package.");
+            return std::unexpected(ClientError(400, "Expected category/package."));
         p.detail = true;
         p.args.erase("atom");
         p.args.emplace("atom", key);
@@ -385,7 +468,7 @@ Plan plan(string_view target, const string& collection) {
             p.args.emplace("category", p.path.substr(1));
             p.path = "/";
         } else
-            throw ClientError(404, "Page not found.");
+            return std::unexpected(ClientError(404, "Page not found."));
     }
     string q = param(p.args, "q", "*");
     Params ts{{"q", q},
@@ -414,9 +497,23 @@ Plan plan(string_view target, const string& collection) {
         ts["facet_strategy"] = "exhaustive";
         p.limit = 60;
     } else {
-        string filters = package_filters(p.args);
+        const auto ebuild = ebuild_filter(q);
+        if (!ebuild.empty())
+            ts["q"] = "*";
+        auto filters_for = [&](const Query& args) {
+            auto filters = package_filters(args);
+            if (!ebuild.empty())
+                filters += (filters.empty() ? "" : " && ") + ebuild;
+            return filters;
+        };
+        string filters = filters_for(p.args);
         if (!filters.empty())
             ts["filter_by"] = filters;
+        if (!p.api) {
+            p.provider_params = ts;
+            p.provider_params.erase("group_by");
+            p.provider_params.erase("group_limit");
+        }
         ts["include_fields"] = "id,name,atom,category,repo,description,keywords,version,added,updated,"
                                "first_seen,last_updated,date_source,live,masked,partial,keyword_conflict";
         ts["facet_by"] = "repo,category,arch,flags,atom";
@@ -434,12 +531,12 @@ Plan plan(string_view target, const string& collection) {
             counts["page"] = "1";
             counts["per_page"] = "0";
             counts["facet_by"] = key;
-            counts["filter_by"] = package_filters(other);
+            counts["filter_by"] = filters_for(other);
             return url(base + "/documents/search", Query(counts.begin(), counts.end()));
         };
         p.category_choices = choices("category");
         p.repo_choices = choices("repo");
-        auto sort = param(p.args, "sort", "first_seen");
+        auto sort = package_sort(p.args);
         if (sort == "first_seen" || sort == "updated") {
             // All versions share both package dates. Rank future timestamps
             // last before grouping and paging, even on a filtered search.
@@ -448,10 +545,16 @@ Plan plan(string_view target, const string& collection) {
                 "_eval(" + field + ":<=" + std::to_string(p.now) + "):desc," + field + ":desc,rank:desc";
         } else if (sort == "name")
             ts["sort_by"] = "alpha:asc,rank:desc,added:desc";
-        else if (sort == "relevance")
-            ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
-        else
-            throw ClientError(400, "Unknown sort order.");
+        else if (sort == "relevance") {
+            if (!ebuild.empty())
+                ts["sort_by"] = "rank:desc,added:desc";
+            else if (component(q) || valid_atom(q)) {
+                const string field = valid_atom(q) ? "atom" : "name";
+                ts["sort_by"] = "_eval(" + field + ":=`" + q + "`):desc,_text_match:desc,rank:desc";
+            } else
+                ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
+        } else
+            return std::unexpected(ClientError(400, "Unknown sort order."));
     }
     p.target = url(base + "/documents/search", Query(ts.begin(), ts.end()));
     return p;

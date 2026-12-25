@@ -1,5 +1,61 @@
 // Progressive enhancement. Submit, filters and page links stay native.
 (() => {
+  function enhancePage(root) {
+    for (const pre of root.querySelectorAll("pre")) {
+      const block = document.createElement("div");
+      block.className = "code-block";
+      pre.replaceWith(block);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-code";
+      button.textContent = "Copy";
+      button.setAttribute("aria-live", "polite");
+      button.addEventListener("click", async () => {
+        const source = pre.cloneNode(true);
+        source.querySelectorAll("[data-annotation]").forEach(node => node.remove());
+        const text = source.textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          button.textContent = "Copied!";
+        } catch {
+          const manual = document.createElement("textarea");
+          manual.readOnly = true;
+          manual.value = text;
+          manual.setAttribute("aria-label", "Source to copy");
+          block.append(manual);
+          manual.addEventListener("blur", () => manual.remove(), {once: true});
+          manual.select();
+          button.textContent = "Selected — copy manually";
+        }
+        setTimeout(() => { button.textContent = "Copy"; }, 2000);
+      });
+      block.append(pre, button);
+    }
+
+    for (const more of root.querySelectorAll("details[id^='more-']")) {
+      const top = [...more.parentElement.querySelectorAll(":scope > .choice, :scope > .arch-row")];
+      const rest = [...more.querySelectorAll(".choice, .arch-row")];
+      const all = [...top, ...rest].sort((a, b) => Number(b.dataset.count) - Number(a.dataset.count));
+      const list = document.createElement("div");
+      list.className = "choices";
+      more.before(list);
+      more.querySelector(".choices")?.remove();
+      const summary = more.querySelector("summary");
+      const label = summary.firstChild.textContent;
+      function display() {
+        list.replaceChildren(...(more.open ? all : top));
+        list.classList.toggle("choices", more.open);
+        if (!more.open) more.append(...rest);
+        summary.firstChild.textContent = more.open ? "Show fewer" : label;
+      }
+      more.addEventListener("toggle", display);
+      display();
+    }
+  }
+  enhancePage(document);
+  const releases = document.querySelectorAll(".detail[data-auto-expand] details.release");
+  for (const release of releases) release.open = true;
+
   const form = document.getElementById("search");
   const results = document.getElementById("results");
   const status = document.getElementById("status");
@@ -36,6 +92,7 @@
     const active = document.activeElement;
     const retain = active.matches(".choice input, .arch-row input[type=submit]") && results.contains(active);
     results.innerHTML = html;
+    enhancePage(results);
     enhanceFilters();
     const toggle = results.querySelector("#filters");
     if (toggle) toggle.checked = expanded;
@@ -108,9 +165,48 @@
     }
     schedule(event);
   });
+  // Only complete the last comma-separated name. The server validates exact
+  // values against the published vocabulary even when JavaScript is disabled.
+  let suggestionTimer, suggesting;
+  function suggest(field) {
+    clearTimeout(suggestionTimer);
+    suggesting?.abort();
+    const id = "suggest-" + field.name;
+    let list = document.getElementById(id);
+    if (!list) {
+      list = document.createElement("datalist");
+      list.id = id;
+      field.after(list);
+      field.setAttribute("list", id);
+      field.autocomplete = "off";
+    }
+    list.replaceChildren();
+    const value = field.value;
+    const prefix = value.slice(0, value.lastIndexOf(",") + 1);
+    const q = value.slice(prefix.length).trimStart();
+    const params = new URLSearchParams({field: field.name.replace(/^exclude_/, ""), q});
+    suggestionTimer = setTimeout(async () => {
+      suggesting = new AbortController();
+      try {
+        const response = await fetch("/api/filters?" + params, {signal: suggesting.signal});
+        if (!response.ok) return;
+        const names = await response.json();
+        if (field.isConnected && field.value === value)
+          list.replaceChildren(...names.map(name => new Option(prefix + name, prefix + name)));
+      } catch {
+        // Native exact-name submission remains available.
+      }
+    }, 140);
+  }
+  results.addEventListener("focusin", event => {
+    if (event.target.matches(".by-name input")) suggest(event.target);
+  });
   // Keep a pending response from overwriting an unfinished exact name.
   results.addEventListener("input", event => {
-    if (event.target.matches(".by-name input")) cancel();
+    if (event.target.matches(".by-name input")) {
+      cancel();
+      if (!event.isComposing) suggest(event.target);
+    }
   });
   input.addEventListener("input", schedule);
   input.addEventListener("compositionend", schedule);

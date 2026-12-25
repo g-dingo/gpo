@@ -34,10 +34,20 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("source", results["items"][0])
         self.assertEqual(api("/api/search?q=quill&page=2")["items"], [])
 
+    def test_ebuild_search(self):
+        query = "q=app-editors/quill-1.9-r2::gentoo"
+        self.assertIn("Relevance", fetch("/?q=quill")[0])
+        self.assertIn("1.9-r2", fetch("/?" + query)[0])
+        versions = api("/api/search?" + query)["items"]
+        self.assertEqual([(v["repo"], v["version"]) for v in versions], [("gentoo", "1.9-r2")])
+        self.assertFalse(api("/api/search?" + query + "&repo=local-kit")["items"])
+        self.assertFalse(api("/api/search?q=app-editors/quill-1.9-r2::local-kit")["items"])
+        self.assertEqual(api("/api/search?q=%3Dapp-editors/quill-1.10")["items"][0]["version"], "1.10")
+
     def test_first_appearance(self):
         # Both packages match "for". The newer package has an undated
         # surviving ebuild and its first version was removed in another repo.
-        for query in ("", "?q=for", "?repo=gentoo&q=for", "?q=for&sort=first_seen"):
+        for query in ("", "?repo=gentoo&q=for&sort=first_seen", "?q=for&sort=first_seen"):
             items = api("/api/search" + query)["items"]
             self.assertEqual([r["atom"] for r in items[:2]], ["dev-libs/ink", "app-editors/quill"])
             self.assertEqual([r["first_seen"] for r in items[:2]], [1550000000, 1500000000])
@@ -58,7 +68,10 @@ class IndexTests(unittest.TestCase):
         for path in ["/", "/newest", "/about", "/issues", "/overlays", "/app-editors/quill"]:
             page = fetch(path)[0]
             footer = page.split("<footer>")[1].split("</footer>")[0]
-            self.assertEqual(re.findall(r'href="([^"]+)"', footer), ["/about"])
+            self.assertIn('href="/about"', footer)
+            self.assertIn('href="https://www.gentoo.org/"', footer)
+            self.assertIn('href="https://github.com/g-dingo/gpo', footer)
+            self.assertNotIn('href="https://www.gentoo.org/"', page.split("</header>")[0])
             self.assertIn("Unofficial Gentoo Portage indexer", footer)
             self.assertIn("Last indexed", footer)
             self.assertIn("Web started", footer)
@@ -81,15 +94,26 @@ class IndexTests(unittest.TestCase):
                                   r'gentoo/api-gentoo-org/blob/master/files/overlays/repositories\.xml" '
                                   r'aria-label="[^"]+"[^>]*><svg')
 
+    def test_matching_overlay_order(self):
+        def providers(url):
+            html = fetch(url)[0].split('<article class="row">', 1)[1].split('</article>', 1)[0]
+            return re.findall(r'href="/overlays\?repo=([^"]+)"', html)
+        self.assertEqual(providers("/?q=quill"), ["gentoo", "local-kit"])
+        self.assertEqual(providers("/?q=quill&repo=local-kit"), ["local-kit"])
+        self.assertEqual(providers("/?q=quill&flag=spell"), ["gentoo"])
+
     def test_repository_links(self):
         for path in ["/?repo=local-kit&q=quill", "/newest?repo=local-kit"]:
             html = fetch(path)[0]
             self.assertIn('href="/?repo=local-kit"', html)
-            self.assertIn('href="https://example.org/local-kit"', html)
+            self.assertIn('href="/overlays?repo=local-kit"', html)
+        detail = fetch("/overlays?repo=local-kit")[0]
+        self.assertIn('<details class="overlay" open>', detail)
+        self.assertIn('href="https://example.org/local-kit"', detail)
         directory = fetch("/overlays?source=layman")[0]
         self.assertIn("example.org/retired.git", directory)
         self.assertIn("git@example.org:gentoo.git", directory)
-        highlighted = re.findall(r'<span class="synced">(.*?)</span>', directory)
+        highlighted = [line for line in directory.splitlines() if 'class="synced"' in line]
         self.assertEqual(len(highlighted), 1)
         self.assertIn("gentoo.git", highlighted[0])
         self.assertIn("← synced via this", highlighted[0])
@@ -124,10 +148,15 @@ class IndexTests(unittest.TestCase):
         self.assertIn("Unavailable test repository", summary)
         self.assertIn("Failed to sync", summary)
         self.assertIn("Listed only", summary)
-        self.assertIn('<pre class="sources">', page)
+        self.assertIn('<pre class="definition">', page)
         self.assertNotIn("synced via this", page)
         listed = fetch("/overlays?status=listed&source=layman")[0]
         self.assertIn("Not selected", listed)
+        skipped = fetch("/overlays?repo=unselected")[0]
+        self.assertIn("Sync URL 1 · Not checked", skipped)
+        self.assertIn("Feed 1 · Not checked", skipped)
+        self.assertNotIn("View overlay issues", skipped)
+        self.assertIn("No matching issues", fetch("/issues?repo=unselected")[0])
         self.assertIn('name="status" value="listed"', listed)
         self.assertIn('href="/overlays?source=layman&amp;status=indexed"', listed)
         self.assertNotIn("Test master", listed)
@@ -140,15 +169,15 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(re.findall("✅|❌|⭕️", summary), ["❌", "✅", "⭕️", "❌"])
         self.assertNotIn("nonfeed", summary)
         self.assertIn("SSH is disabled", indexed)
-        self.assertIn("⭕️", indexed.split('<pre class="sources">')[1].split('</pre>')[0])
+        self.assertIn("⭕️", indexed.split('<pre class="definition">')[1].split('</pre>')[0])
         self.assertIn('href="http://127.0.0.1:9/nonfeed"', indexed)
         issues = fetch("/issues?repo=gentoo&q=feed")[0]
         self.assertIn("Feed unavailable", issues)
         self.assertIn("Non-public feed address", issues)
         self.assertIn("fatal:", page)
         self.assertNotIn("/tmp/", page)
-        self.assertIn('href="https://example.org/gone.git"', fetch("/issues?repo=gone")[0])
-        self.assertIn('href="https://example.org/retired"', fetch("/issues?repo=gentoo")[0])
+        self.assertIn('href="/overlays?repo=gone"', fetch("/issues?repo=gone")[0])
+        self.assertIn('href="/overlays?repo=gentoo"', fetch("/issues?repo=gentoo")[0])
         nav = fetch("/")[0].split("</header>")[0]
         self.assertIn('href="/news"', nav)
         self.assertIn('href="/glsa"', nav)
@@ -212,6 +241,34 @@ class IndexTests(unittest.TestCase):
         self.assertIn('href="/app-editors/quill"', body)
         self.assertNotIn('href="/app-editors/archive"', body)
 
+    def test_localized_metadata(self):
+        page = fetch("/app-editors/quill")[0]
+        self.assertIn("Edit text with dev-libs/ink.", page)
+        self.assertIn("Text bearbeiten.", page)
+        self.assertIn("mailto:editor%40example.org", page)
+        self.assertIn("Check spelling while editing", page)
+        self.assertEqual(page.count("Test Editor"), 1)
+        flags = fetch("/use")[0]
+        self.assertIn("Enable spelling support", flags)
+        self.assertIn("Rechtschreibprüfung", flags)
+        self.assertNotIn("Check spelling while editing", flags)
+        categories = fetch("/browse")[0]
+        self.assertIn('class="tile nf-editor" aria-hidden="true"', categories)
+        self.assertIn('class="tile nf-code" aria-hidden="true"', categories)
+        self.assertNotIn('class="tile ', fetch("/use")[0])
+        self.assertIn("Texteditoren", categories)
+        self.assertIn("Editors for documents and source code.", categories)
+
+    def test_exact_names(self):
+        self.assertEqual(api("/api/filters?field=flag&q=spe"), ["spell"])
+        self.assertIn("dev-libs/ink", api("/api/filters?field=dep&q=ink"))
+        self.assertEqual(api("/api/search?flag=spell&repo=local-kit")["found"], 0)
+        self.assertEqual(api("/api/search?q=never-ever")["found"], 0)
+        for key in ("flag", "exclude_flag", "repo", "category", "exclude_category", "arch"):
+            with self.assertRaises(HTTPError) as error:
+                fetch("/?" + key + "=never-ever")
+            self.assertEqual(error.exception.code, 400)
+
     def test_filter_controls(self):
         query = "/?q=quill&arch=amd64&arch=~arm64&exclude_repo=local-kit&exclude_flag=markdown"
         html = fetch(query)[0]
@@ -251,6 +308,68 @@ class IndexTests(unittest.TestCase):
                 self.assertNotIn("amd64", path)
             self.assertIn(f'name="cycle_arch" value="amd64" data-state="{state}"', body)
 
+    def test_issue_sources(self):
+        if os.environ.get("GPO_PKGCHECK") == "1":
+            qa, _ = fetch("/issues?source=pkgcheck")
+            self.assertIn("pkgcheck causes", qa)
+            self.assertNotIn("Internal causes", qa)
+            self.assertNotIn("pkgcraft causes", qa)
+            self.assertIn("InvalidCopyright", fetch("/issues?source=pkgcheck&cause=qa-style")[0])
+            self.assertIn("MaintainerWithoutProxy", fetch("/issues?source=pkgcheck&cause=qa-maintainers")[0])
+            self.assertNotIn("nonexistent package: dev-libs/ink", qa)
+            self.assertIn("pkgcheck · error", qa)
+            self.assertNotIn("Non-public feed address", qa)
+        issues, _ = fetch("/issues?source=pkgcraft")
+        self.assertIn("wrong-name.ebuild", issues)
+        self.assertNotIn("Non-public feed address", issues)
+        internal, _ = fetch("/issues?source=internal")
+        self.assertIn("Non-public feed address", internal)
+        self.assertNotIn("wrong-name.ebuild", internal)
+        self.assertNotIn("wrong-name.ebuild", fetch("/issues?exclude_source=pkgcraft")[0])
+
+    def test_package_icons(self):
+        for path in ("/", "/browse"):
+            page, headers = fetch(path)
+            self.assertIn('class="tile nf-editor" aria-hidden="true"', page)
+            policy = headers["Content-Security-Policy"]
+            self.assertIn("font-src 'self'", [rule.strip() for rule in policy.split(";")])
+        css = fetch("/style.css?v=3")[0]
+        for path in ("/icons.woff2?v=3", "/color.woff2"):
+            self.assertIn(f'url("{path}")', css)
+            with urlopen(BASE + path, timeout=15) as response:
+                self.assertEqual(response.headers.get_content_type(), "font/woff2")
+                font = response.read()
+                self.assertEqual(font[:4], b"wOF2")
+                self.assertEqual(len(font), int.from_bytes(font[8:12], "big"))
+
+    def test_shared_filters(self):
+        for path in ("/", "/issues", "/news"):
+            panel = fetch(path)[0].split("<aside>", 1)[1].split("</aside>", 1)[0]
+            self.assertIn('for="filters"', panel)
+            self.assertIn('class="panel filters"', panel)
+            self.assertIn('id="facet-repo"', panel)
+            self.assertIn('class="choice"', panel)
+        for path in ("/issues", "/overlays"):
+            self.assertIn('class="chips directory-filters filter-group" aria-label="Maintenance"', fetch(path)[0])
+        news = fetch("/news?repo=gentoo")[0]
+        self.assertIn('class="filter" href="/news" aria-current="page"', news)
+
+    def test_issue_overlay_sidebar(self):
+        def sidebar(query):
+            page = fetch("/issues?" + query)[0]
+            return page.split('<aside>', 1)[1].split("</aside>", 1)[0]
+
+        feeds = sidebar("cause=feed")
+        self.assertIn("gentoo</span><small>1", feeds)
+        self.assertIn('href="/issues?cause=feed&amp;repo=gentoo"', feeds)
+        self.assertIn('href="/issues?cause=feed&amp;exclude_repo=gentoo"', feeds)
+        self.assertNotIn("local-kit", feeds)
+        selected = sidebar("repo=gentoo&source=internal")
+        self.assertIn('aria-current="page"><span class="value" title="gentoo">gentoo', selected)
+        self.assertIn("local-kit", selected)
+        self.assertIn('href="/issues?source=internal">All overlays', selected)
+        self.assertNotIn("gentoo</span>", sidebar("exclude_repo=gentoo"))
+
     def test_issue_filters(self):
         reports = fetch("/issues?repo=local-kit&cause=keyword-conflict&outcome=partial&kind=invalid")[0]
         self.assertIn("Conflicting KEYWORDS for arm64", reports)
@@ -279,7 +398,7 @@ class IndexTests(unittest.TestCase):
             directory = fetch(path)[0]
             target = f"/{value}" if key == "category" else f"/?{key}={value}"
             self.assertIn(f'href="{target}"', directory)
-            self.assertNotIn('class="minus"', directory)
+            self.assertNotIn('class="minus"', directory.split('<div class="panel">')[-1])
             self.assertNotIn(f"exclude_{key}", directory)
 
     def test_arrow_links_open_new_tabs(self):
@@ -306,11 +425,13 @@ class IndexTests(unittest.TestCase):
         self.assertIn(path, html)
         self.assertIn("Reverse dependencies", html)
         self.assertEqual(html.count('<details id="v'), 2)
+        self.assertIn("data-auto-expand", html)
+        self.assertEqual(html.count('src="/search.js"'), 1)
         self.assertNotRegex(html, r'<details [^>]*class="panel release"[^>]* open')
         summaries = re.findall(r'<summary class="release-head">(.*?)</summary>', html)
         self.assertEqual(len(summaries), 2)
         self.assertIn('=app-editors/quill-1.10::', summaries[0])
-        self.assertIn('href="https://example.org/local-kit"', summaries[0])
+        self.assertIn('href="/overlays?repo=local-kit"', summaries[0])
         self.assertIn('Added in Git · 13 Sep 2020', summaries[0])
         self.assertIn("Keywords", html)
         self.assertTrue(all("Keywords" not in row for row in summaries))
@@ -426,11 +547,21 @@ class IndexTests(unittest.TestCase):
         self.assertIn("wrong-name.ebuild", invalid)
         self.assertNotIn("wrong-name.ebuild", fetch("/issues?repo=gentoo")[0])
         self.assertIn("No matching issues", fetch("/issues?q=missing-substring")[0])
-        self.assertIn("Partial metadata", fetch("/app-editors/archive")[0])
+        detail = fetch("/app-editors/archive")[0]
+        self.assertIn("Partial metadata", detail)
+        self.assertIn('href="/issues?q=app-editors%2Farchive-1&amp;repo=local-kit"', detail)
+        self.assertNotIn(">Partial</span>", fetch("/?q=archive")[0])
         entry = api("/api/search?q=archive")["items"][0]
         self.assertTrue(entry["partial"])
         self.assertEqual(entry["description"], "Legacy editor")
         self.assertEqual(api("/api/search?q=archive&arch=amd64")["found"], 0)
+
+    def test_maintenance(self):
+        for path in ("/overlays?maintenance=unmaintained&repo=gentoo", "/app-editors/quill"):
+            page, _ = fetch(path)
+            self.assertIn('class="maintenance unmaintained"', page)
+        page, _ = fetch("/overlays?maintenance=archived")
+        self.assertNotIn('class="overlay"', page)
 
     def test_custom_overlays(self):
         combined, _ = fetch("/overlays")
@@ -440,10 +571,20 @@ class IndexTests(unittest.TestCase):
         self.assertIn('name="source" value="custom"', custom)
         self.assertIn('href="/?repo=local-kit"', custom)
         self.assertIn('Test overlay outside Layman', custom)
+        self.assertIn("Fixture maintainer", custom)
+        self.assertIn("kit-dev", custom)
+        self.assertIn("kit-maintainer", custom)
+        self.assertIn("mailto:kit2%40example.org", custom)
+        self.assertNotIn('class="sources"', custom)
+        self.assertIn("← synced via this", custom)
+        self.assertIn("mailto:kit%40example.org", custom)
+        self.assertIn("&quot;owners&quot;", custom)
         self.assertNotIn('Test master', custom)
         self.assertIn('local-kit.git', custom)
         layman, _ = fetch("/overlays?source=layman")
         self.assertIn('Test master', layman)
+        self.assertIn("Test Owner", layman)
+        self.assertIn("&lt;repo quality=", layman)
         self.assertNotIn('local-kit', layman)
         self.assertIn("No entries found", fetch("/overlays?source=custom&q=master")[0])
         entry = api("/api/search?repo=local-kit&q=quill")["items"][0]
@@ -458,6 +599,12 @@ class IndexTests(unittest.TestCase):
         all_news = fetch("/news")[0]
         self.assertLess(all_news.index("Toolchain update"), all_news.index("Example repository"))
         self.assertIn("Editor update", all_news)
+        self.assertIn('href="/news/local-kit/2026-02-02-toolchain"', all_news)
+        self.assertIn("Duplicate translation", fetch("/news/local-kit/2026-02-02-toolchain")[0])
+        article = fetch("/news/gentoo/2024-01-01-external")[0]
+        self.assertIn("Author: Fixture", article)
+        self.assertIn("Keyword: amd64", article)
+        self.assertIn("External news.", article)
         self.assertNotIn("Duplicate translation", all_news)
         self.assertIn('href="/news?repo=local-kit"', all_news)
         local = fetch("/news?repo=local-kit")[0]
@@ -465,6 +612,10 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("Example repository", local)
         self.assertIn('name="repo" value="local-kit"', local)
         self.assertNotIn("Toolchain update", fetch("/news?repo=gentoo")[0])
+        archive = fetch("/glsa")[0]
+        self.assertIn("External advisory", archive)
+        self.assertEqual(archive.count("Ink fixture"), 1)
+        self.assertIn("Showing cached Gentoo GLSAs", archive)
         advisory = fetch("/glsa?q=dev-libs%2Fink")[0]
         self.assertIn("Ink fixture", advisory)
         self.assertIn("amd64 arm64", advisory)

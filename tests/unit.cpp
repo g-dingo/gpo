@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "codec.hpp"
+#include "sync/archive_limits.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -24,12 +25,42 @@ template <class F> void rejected(F fn, const string& reason) {
     check(false, reason);
 }
 
+void archive_limits() {
+    using syncer::Budget;
+    using syncer::RateLimit;
+    struct Headers {
+        Params values;
+        string operator[](const string& key) const { return param(values, key); }
+    };
+    RateLimit limit;
+    Budget gitlab, github;
+    check(gitlab.reserve(100), "first archive request");
+    limit.read(429, Headers{{{"Retry-After", "7200"}, {"RateLimit-Reset", "8000"}}});
+    check(gitlab.pause(limit, 105) && gitlab.reset == 8000, "respect later GitLab reset");
+    auto saved = read_json<Budget>(write_json(gitlab));
+    check(!saved.reserve(7999) && saved.reserve(8000), "persist and expire archive cooldown");
+    check(github.reserve(106), "other hosts still eligible");
+    limit.read(200, Headers{{{"RateLimit-Remaining", "0"}, {"RateLimit-Reset", "18000"}}});
+    check(saved.pause(limit, 8001) && !saved.reserve(17999), "stop before another HTTP 429");
+    limit.read(200, Headers{});
+    check(!github.pause(limit, 110), "missing headers do not imply exhausted quota");
+    limit.read(429, Headers{{{"Retry-After", "invalid"}}});
+    check(github.pause(limit, 150) && github.reset == 3750, "fallback cooldown without retry hint");
+    limit.read(429, Headers{{{"Retry-After", "8000"}}});
+    check(github.pause(limit, 150) && github.reset == 8150, "relative retry delay");
+    auto old = read_json<Budget>(R"({"reset":9999,"requests":39})");
+    check(old.reserve(10) && !old.reserve(11), "existing 40 request window survives upgrade");
+}
+
 void logging() {
     check(access_target("/?token=hidden&q=cmake&repo=guru&secret=abc") == "/?q=cmake&repo=guru",
           "only public query parameters in log");
     check(access_target("/news?repo=example\nforged").find('\n') == string::npos, "one line per request");
     check(access_target("https://user:password@host/") == "[invalid target]", "absolute URLs excluded");
     check(access_target("/" + string(5000, 'a')).size() < 1100, "bounded access log target");
+}
+Plan plan(string_view target, const string& collection) {
+    return parse_request(target, collection).value();
 }
 void routes() {
     auto p = plan("/?q=c%2B%2B+tools&flag=gtk%2B&repo=guru&arch=arm64&page=2", "demo");
@@ -44,13 +75,17 @@ void routes() {
     check(legacy.target.empty() && param(legacy.args, "repo") == "guru" &&
               param(legacy.args, "sort") == "updated",
           "legacy link redirects with its filters");
-    for (auto route : {"/", "/?q=cmake", "/api/search?q=cmake&repo=guru", "/?sort=first_seen"}) {
+    for (auto route : {"/", "/?q=cmake&sort=first_seen", "/?sort=first_seen"}) {
         auto search = plan(route, "demo");
         check(search.target.contains("sort_by=_eval%28first_seen%3A%3C%3D") &&
                   search.target.contains("first_seen%3Adesc"),
               "package age independent of query");
     }
-    check(plan("/?q=x&sort=relevance", "demo").target.contains("sort_by=_text_match"), "explicit relevance");
+    check(plan("/?q=x&sort=relevance", "demo").target.contains("_text_match%3Adesc"), "explicit relevance");
+    check(plan("/?q=cmake", "demo").target.contains("_eval%28name%3A%3D%60cmake%60"), "exact name first");
+    auto cpv = plan("/?q=media-libs/gst-plugins-base-1.28.10::gentoo", "demo");
+    check(cpv.provider_params.at("filter_by") ==
+              "atom:=`media-libs/gst-plugins-base` && version:=`1.28.10` && repo:=`gentoo`", "qualified ebuild");
     check(plan("/about", "demo").target.empty(), "About is local");
     auto latest = plan("/?sort=updated&repo=guru", "demo");
     check(latest.grouped && latest.target.contains("sort_by=_eval%28last_updated%3A%3C%3D") &&
@@ -162,6 +197,19 @@ void imports() {
     check(fields.find("source") == string::npos, "source not searchable");
 }
 void diagnostics() {
+    Registry grouped;
+    auto& rows = grouped.report.emplace().issues;
+    for (const string source : {"internal", "pkgcraft", "pkgcheck"})
+        rows.push_back(Issue{"example", "invalid", "subject", "", "Message", "Skipped", "",
+                             source == "pkgcheck" ? "qa-eapi" : "eapi", source});
+    const auto groups = render(plan("/issues", "demo"), {}, grouped).body;
+    for (const string origin : {"Internal", "pkgcraft", "pkgcheck"})
+        check(groups.contains(origin + " causes"), "cause group " + origin);
+    check(groups.contains("cause=qa-eapi&amp;source=pkgcheck") &&
+              groups.contains("cause=eapi&amp;source=pkgcraft"), "source-specific cause links");
+    const auto scoped = render(plan("/issues?source=pkgcraft&cause=eapi", "demo"), {}, grouped).body;
+    check(scoped.contains("pkgcraft causes") && !scoped.contains("Internal causes"), "scoped cause counts");
+
     Registry report;
     report.repos["example"].homepage = "https://example.com/overlay";
     auto& issues = report.report.emplace();
@@ -174,7 +222,7 @@ void diagnostics() {
     auto first = render(plan("/issues?repo=example&kind=invalid", "demo"), {}, report).body;
     check(first.find("<script>") == string::npos && first.find("&lt;script&gt;") != string::npos,
           "escaped issues");
-    check(first.contains("href=\"https://example.com/overlay\""), "issue links to homepage");
+    check(first.contains("href=\"/overlays?repo=example\""), "issue links to overlay");
     check(first.find("fatal: &lt;script&gt;log&lt;/script&gt;") != string::npos, "escaped error details");
     check(first.find("item-25") == string::npos && first.find("item-24") != string::npos, "issue page size");
     check(first.find("kind=invalid&amp;page=2&amp;repo=example") != string::npos,
@@ -186,6 +234,18 @@ void diagnostics() {
           "outcome and excluded cause survive pagination");
     auto next = render(plan("/issues?page=2", "demo"), {}, report).body;
     check(next.find("item-26") != string::npos && next.find("item-24") == string::npos, "issue pagination");
+    auto& example = report.repos["example"];
+    example.archived = true;
+    example.last_change = 1609459200; // 2021-01-01 UTC
+    auto tags = plan("/overlays?maintenance=archived,unmaintained", "demo");
+    tags.now = 1640995200;
+    auto tagged = render(tags, {}, report).body;
+    check(tagged.contains("maintenance archived") && tagged.contains("maintenance unmaintained"),
+          "both tags at the anniversary");
+    --tags.now;
+    check(!render(tags, {}, report).body.contains("maintenance archived"), "both filters required");
+    check(!render(plan("/issues?exclude_maintenance=archived", "demo"), {}, report).body.contains("item-0"),
+          "exclude archived issues");
     report.repos["broken"].feeds.push_back({"https://example.org/feed", {}, true});
     report.repos["empty"].sources.push_back({"git", "https://user:password@example.org/repo", {}});
     report.selected = {"broken", "empty"};
@@ -195,9 +255,33 @@ void diagnostics() {
               list.contains("Not selected"),
           "distinct listed reasons");
     check(list.contains("✅") && list.contains("https://example.org/feed"), "working feed link");
-    check(!list.contains("password"), "redacted rejected source");
+    check(list.contains("https://user:password@example.org/repo"), "preserve rejected source text");
+    auto& linked = report.repos["linked"];
+    linked.definition = "<repo><feed>https://example.org?q=@dev&amp;page=2#news</feed></repo>";
+    linked.feeds.push_back({"https://example.org?q=@dev&page=2#news", {}, true});
+    linked.sources.push_back({"git", "https://example.org/repo?ref=main#head", {}});
+    auto page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains(R"(href="https://example.org?q=@dev&amp;page=2#news")") &&
+          page.contains("https://example.org?q=@dev&amp;amp;page=2#news</a>"), "preserve XML URL and link");
+    linked.custom = true;
+    linked.definition = R"({"url":"https://example.org/repo?ref=main#head"})";
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("https://example.org/repo?ref=main#head</a>"), "preserve JSON URL");
+    linked.definition = R"({"url":"git+ssh://git@example.org/overlay.git"})";
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("git+ssh://git@example.org/overlay.git"), "preserve SSH user");
+    linked.definition.clear();
+    page = render(plan("/overlays?repo=linked", "demo"), {}, report).body;
+    check(page.contains("https://example.org/repo?ref=main#head"), "preserve fallback URL");
 }
 void html() {
+    Data categories;
+    categories.facets["category"] = {{"dev-rust", 1}, {"games-racing", 1}, {"games-custom", 1},
+                                     {"Slicer-CLI", 1}, {"unknown-overlay", 1}};
+    const auto directory = render(plan("/browse", "demo"), categories, {}).body;
+    for (const string glyph : {"rust", "flag-checkered", "gamepad", "medkit", "box"})
+        check(directory.contains("tile nf-" + glyph + "\""), "category icon " + glyph);
+
     check(escape("\"<&'>") == "&quot;&lt;&amp;&#39;&gt;", "HTML encoding");
     auto p = plan("/?q=%3Cimg%3E", "demo");
     auto raw = string(R"({"found":99,"search_time_ms":4,"grouped_hits":[
@@ -212,6 +296,9 @@ void html() {
     check(s.find("<script>") == string::npos && s.find("&lt;script&gt;") != string::npos, "escaped metadata");
     check(s.find("&lt;img&gt;") != string::npos, "escaped query");
     check(s.find("method=\"get\"") != string::npos, "native search form");
+    data.providers["app-test/foo"] = {"gentoo", "guru", "extra", "more"};
+    auto many = render(p, data, unsafe).body;
+    check(many.contains("title=\"extra, more\"") && many.contains(">+2<"), "additional overlay tooltip");
     auto about = plan("/about", "demo");
     about.indexed_at = 1630000000;
     auto info = render(about, {}, {}).body;
@@ -235,7 +322,7 @@ void html() {
         {"offline", "unavailable", "Sync", {}, "Could not sync", "Skipped", "HTTP 404 <missing>"});
     auto why = render(plan("/overlays", "demo"), {}, unavailable).body;
     check(why.contains("Listed only") && why.contains("HTTP 404 &lt;missing&gt;"), "inline reason");
-    check(render(plan("/issues", "demo"), {}, unavailable).body.contains("href=\"git://example.org/a.git\""),
+    check(why.contains("href=\"git://example.org/a.git\"") && render(plan("/issues", "demo"), {}, unavailable).body.contains("href=\"/overlays?repo=offline\""),
           "clone URL fallback");
     auto& previous = unavailable.repos["offline"];
     previous.source_url = previous.sources.front().url;
@@ -250,6 +337,7 @@ void html() {
 } // namespace
 int main() {
     try {
+        archive_limits();
         logging();
         routes();
         seo();

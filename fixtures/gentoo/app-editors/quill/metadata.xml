@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+  <maintainer type="person"><email>editor@example.org</email><name>Test Editor</name></maintainer>
+  <longdescription restrict="&lt;app-editors/quill-2">Edit text with <pkg>dev-libs/ink</pkg>.</longdescription>
+  <longdescription lang="de">Text bearbeiten.</longdescription>
+  <use><flag name="spell">Check spelling while editing</flag></use>
+  <use lang="de"><flag name="spell">Rechtschreibprüfung</flag></use>
+</pkgmetadata>

@@ -3,6 +3,8 @@
 #include <corral/asio.h>
 #include <corral/corral.h>
 #include <boost/asio/ssl/context.hpp>
+#include <chrono>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -13,6 +15,10 @@ namespace asio = boost::asio;
 using corral::Task;
 using std::runtime_error;
 
+using Clock = std::chrono::steady_clock;
+inline auto elapsed_ms(Clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+}
 struct Settings {
     fs::path state = "state", custom;
     string xml;
@@ -20,14 +26,19 @@ struct Settings {
     int jobs = 4, timeout = 900, connect = 45, stall = 240, feed_timeout = 15, check_timeout = 15;
     std::set<string> names;
 };
+template <class T> using Result = std::expected<T, string>;
+using Status = Result<void>;
+struct RateLimit;
 struct Client {
     asio::io_context& io;
     const Settings& cfg;
     asio::ssl::context ssl{asio::ssl::context::tls_client};
     explicit Client(asio::io_context& loop, const Settings& settings);
-    Task<void> download(string url, fs::path file, uint64_t limit, bool feed = false);
+    Task<Status> download(string url, fs::path file, uint64_t limit, bool feed = false,
+                          RateLimit* limit_info = nullptr);
     // Each callback consumes a view into a pipe buffer before the next read.
-    Task<void> run(fs::path cwd, Names args, std::function<void(string_view)> receive = {}, int timeout = 0);
+    Task<Status> run(fs::path cwd, Names args, std::function<void(string_view)> receive = {},
+                     int timeout = 0);
 };
 
 template <class... T> Names args(T&&... words) {
@@ -37,15 +48,18 @@ string read_file(const fs::path& path);
 void publish(const fs::path& path, const string& data);
 bool component(string_view name);
 bool allowed_url(const string& url, const string& type);
-string browse(const Repository&, const Source&);
+string browse(const Overlay&, const Source&);
 bool full_clone(const fs::path& dir, const string& url);
-Task<void> clone_git(Client&, const fs::path& dir, const string& url);
-Task<bool> refresh_git(Client&, const fs::path& dir, const string& url);
+Task<Status> clone_git(Client&, const fs::path& dir, const string& url);
+Task<Result<bool>> refresh_git(Client&, const fs::path& dir, const string& url);
 Names cvs_command(const Source& source, const fs::path& stage);
 Registry catalog(const string& xml, const fs::path& custom);
+std::vector<Advisory> read_glsa(const fs::path& directory);
+std::vector<News> read_news(const fs::path& directory, const string& name);
 void read_metadata(const fs::path& repos, Registry& registry);
-Task<void> check_sources(Client&, Registry&);
-Task<void> check_feeds(Client&, Registry&);
-Task<void> update_history(Client&, const string& name, Repository&);
-Task<void> synchronize(Client&);
+Task<void> check_sources(Client&, Registry&, const std::set<string>& names);
+Task<void> check_feeds(Client&, Registry&, const std::set<string>& names);
+Task<void> check_archives(Client&, Registry&, const std::set<string>& names);
+Task<void> last_change(Client&, const string&, Overlay&);
+Task<Status> update_history(Client&, const string& name, Overlay&);
 } // namespace gpo::syncer

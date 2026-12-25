@@ -15,13 +15,14 @@ concurrency:
 jobs:
   compose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 1440
     env:
       GPO_PORT: "18080"
       GPO_BASE: http://127.0.0.1:18080
       COMPOSE_FILE: compose.yaml:compose.test.yaml
       COMPOSE_PROJECT_NAME: portage-index-ci
       GPO_TEST_GENERATE: "1"
+      GPO_PKGCHECK: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,8 +37,75 @@ jobs:
           docker compose config --quiet
           python3 tests/compose.py
 
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Resolve local Compose tags and revision
+        id: image
+        run: |
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git show -s --format=%cs HEAD)" >> "$GITHUB_OUTPUT"
+          # Every app service uses the same Dockerfile. Leave Typesense upstream.
+          tags=$(docker compose config --images | grep "^${COMPOSE_PROJECT_NAME}-" | paste -sd, -)
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
       - name: Build C++ and Rust, run CTest and Cargo tests
-        run: docker compose build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ steps.image.outputs.tags }}
+          build-args: |
+            GPO_CVS_SERVER=1
+            GPO_REVISION=${{ steps.image.outputs.revision }}
+            GPO_REVISION_DATE=${{ steps.image.outputs.date }}
+          cache-from: type=gha,scope=gpo-runtime
+          cache-to: type=gha,scope=gpo-runtime,mode=max,timeout=30m,ignore-error=true
+
+      - name: Run CTest with AddressSanitizer and UndefinedBehaviorSanitizer
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: sanitizers
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=gpo-runtime
+
+      # Export the compiler before linting so a failed check cannot lose the build.
+      - name: Restore or build Gentoo LLVM
+        id: llvm
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: llvm
+          outputs: type=cacheonly
+          cache-from: |
+            type=gha,scope=gpo-llvm
+            type=gha,scope=gpo-runtime
+          cache-to: type=gha,scope=gpo-llvm,mode=max,timeout=30m,ignore-error=true
+
+      - name: Run clang-tidy
+        id: tidy
+        if: steps.llvm.outcome == 'success'
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: tidy-report
+          outputs: type=local,dest=${{ runner.temp }}/tidy
+          cache-from: |
+            type=gha,scope=gpo-llvm
+            type=gha,scope=gpo-runtime
+
+      - name: Review clang-tidy warnings
+        if: steps.tidy.outcome == 'success'
+        run: |
+          if grep -q 'warning:' "$RUNNER_TEMP/tidy/clang-tidy.log"; then
+            echo "::warning::clang-tidy reported diagnostics. See the advisory check log."
+          fi
+
+      - name: Check all-version pkgcheck coverage and throttling on loopback
+        run: docker compose run --rm --no-deps -T -e PYTHONPATH=/usr/local/bin scan python3 /tests/network_qa.py
 
       - name: Check Git rewrites, mirrors, sync URLs, feeds and redirects on loopback
         run: docker compose run --rm --no-deps -T -e GPO_FIXTURES=/fixtures sync python3 - < tests/transports.py

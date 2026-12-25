@@ -1,6 +1,7 @@
 //! Emit one JSON document per (repository, category, package, version).
 //! The scanner has no connection to Typesense or to the HTTP server.
 mod checkout;
+mod descriptions;
 mod report;
 use checkout::LEGACY;
 use gpo_scan::history::History;
@@ -44,18 +45,16 @@ fn metadata(repo: &EbuildRepo, cpv: &Cpv, generate: bool) -> Result<Value> {
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    let flags = pkg.iuse().iter().map(|f| f.flag()).collect::<Vec<_>>();
+    let flags = pkg
+        .iuse()
+        .iter()
+        .map(pkgcraft::pkg::ebuild::iuse::Iuse::flag)
+        .collect::<Vec<_>>();
     let iuse = pkg
         .iuse()
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
-    let mut hints = BTreeMap::new();
-    for flag in &flags {
-        if let Some(desc) = pkg.metadata().local_use().get(*flag) {
-            hints.insert(*flag, desc.as_str());
-        }
-    }
     let deps = pkg
         .dependencies([])
         .into_iter_flatten()
@@ -80,20 +79,14 @@ fn metadata(repo: &EbuildRepo, cpv: &Cpv, generate: bool) -> Result<Value> {
         "license": pkg.license().to_string(), "eapi": pkg.eapi().to_string(),
         "slot": pkg.fullslot().to_string(), "masked": pkg.masked(), "live": pkg.live(),
         "keywords": keywords, "flags": flags, "iuse": iuse,
-        "flag_help": hints, "required_use": pkg.required_use().to_string(),
+        "required_use": pkg.required_use().to_string(),
         "deps": deps, "expressions": expressions,
     }))
 }
 
 // Only recover literal, unconditional global assignments from pkgcraft's Bash
 // syntax tree. Do not execute shell fragments or invent missing dependencies.
-fn partial(
-    source: &str,
-    overlay: &Overlay,
-    cpv: &Cpv,
-    report: &mut Report,
-    check_literals: bool,
-) -> Value {
+fn literal_fields(source: &str) -> BTreeMap<String, String> {
     let tree = pkgcraft::bash::Tree::new(source.into());
     let mut fields = BTreeMap::new();
     for node in tree
@@ -150,13 +143,25 @@ fn partial(
         };
         fields.insert(key.to_owned(), value.to_owned());
     }
-    let field = |k: &str| fields.get(k).map(String::as_str).unwrap_or("");
+    fields
+}
+
+fn partial(
+    source: &str,
+    overlay: &Overlay,
+    cpv: &Cpv,
+    report: &mut Report,
+    check_literals: bool,
+) -> Value {
+    let fields = literal_fields(source);
+    let field = |k: &str| fields.get(k).map_or("", String::as_str);
     // A missing cache or master can hide independent errors in the file.
     // Validate explicit values without assuming what an eclass would export.
     if check_literals {
         let invalid = |cause, message: String, log: String, report: &mut Report| {
             report
                 .package(&overlay.name, cpv, "invalid", cause, message, "Partial")
+                .pkgcraft()
                 .with_log(&log);
         };
         for word in field("KEYWORDS").split_whitespace() {
@@ -382,6 +387,7 @@ fn open(
                 let (kind, cause, reason) = classify(&msg, false);
                 report
                     .record(&overlay.name, kind, cause, "Repository", reason, "Partial")
+                    .pkgcraft()
                     .with_log(&msg);
                 overlays.push(overlay);
             }
@@ -493,6 +499,7 @@ fn parse_one(
                 let detail = error.strip_prefix(&prefix).unwrap_or(&error);
                 report
                     .package(name, cpv, kind, cause, reason, "Partial")
+                    .pkgcraft()
                     .with_log(&format!("pkgcraft: {prefix}{detail}"));
                 partial(&source, overlay, cpv, report, kind != "invalid")
             }
@@ -508,7 +515,7 @@ fn parse_one(
 fn modified(root: &Path, cpv: &Cpv) -> u64 {
     fs::symlink_metadata(root.join(cpv.relpath().as_str()))
         .ok()
-        .filter(|meta| meta.is_file())
+        .filter(std::fs::Metadata::is_file)
         .and_then(|meta| meta.modified().ok())
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |time| time.as_secs())
@@ -634,10 +641,7 @@ fn overlay_dates(
     }
 }
 
-fn scan() -> Result<()> {
-    let opts = options()?;
-    let temp = tempfile::tempdir()?;
-    let mut config = Config::new("gpo", "");
+fn sync_report(opts: &Options) -> Report {
     let mut report = Report::default();
     if let Some(repos) = opts.catalog["repos"].as_object() {
         for (name, repo) in repos {
@@ -679,9 +683,191 @@ fn scan() -> Result<()> {
             issue.with_log(log);
         }
     }
+    report
+}
+
+struct ScanContext<'a> {
+    opts: &'a Options,
+    pool: &'a rayon::ThreadPool,
+    package_dates: &'a BTreeMap<&'a str, (u64, u64)>,
+    ranks: &'a BTreeMap<Version, usize>,
+    alphabetical: &'a BTreeMap<String, usize>,
+}
+impl ScanContext<'_> {
+    fn write_packages(
+        &self,
+        overlays: Vec<Overlay>,
+        timelines: Vec<OverlayDates>,
+        report: &mut Report,
+        mut out: impl Write,
+    ) -> Result<()> {
+        let mut votes = descriptions::Votes::default();
+        for (overlay, timeline) in overlays.into_iter().zip(timelines) {
+            let mut docs = BTreeMap::new();
+            votes.categories(&overlay.root, &overlay.cpvs);
+            let name = &overlay.name;
+            let dated_start = report.dated;
+            let mut undated = Vec::new();
+            let start = report.indexed;
+            let partial_start = report.partial;
+
+            // A master can supply executable eclasses. In auto mode use cache
+            // and static data for that tree, without limiting unrelated overlays.
+            let generate = self.opts.generate
+                && overlay.repo.as_ref().is_some_and(|repo| {
+                    !repo
+                        .trees()
+                        .any(|tree| self.opts.cache_only.contains(tree.id()))
+                });
+            let kind = transport(self.opts, name);
+            // Bound memory even for Gentoo. Rayon preserves input order on collect,
+            // so the only writer emits reproducible documents and diagnostics.
+            for (batch, times) in overlay.cpvs.chunks(64).zip(timeline.dates.chunks(64)) {
+                let parsed = self.pool.install(|| {
+                    batch
+                        .par_iter()
+                        .map(|cpv| {
+                            let mut local = Report::default();
+                            let mut warning = None;
+                            let parsed = parse_one(
+                                &overlay,
+                                cpv,
+                                generate,
+                                self.opts.tolerant,
+                                &mut local,
+                                &mut warning,
+                            )
+                            .map_err(|e| e.to_string());
+                            (parsed, local, warning)
+                        })
+                        .collect::<Vec<_>>()
+                });
+                for ((cpv, &(added, updated)), (result, mut local, warning)) in
+                    batch.iter().zip(times).zip(parsed)
+                {
+                    report.skipped += local.skipped;
+                    report.issues.append(&mut local.issues);
+                    if report.partial - partial_start < 8
+                        && let Some(message) = warning
+                    {
+                        eprintln!("{message}");
+                    }
+                    let Some((source, mut row)) = result? else {
+                        continue;
+                    };
+                    if added == 0 && undated.len() < 12 {
+                        undated.push(cpv.relpath().to_string());
+                    }
+                    let atom = cpv.cpn().to_string();
+                    docs.entry(atom.clone())
+                        .or_insert_with(|| {
+                            descriptions::Metadata::load(&overlay.root, &atom, &mut votes)
+                        })
+                        .apply(cpv, &mut row);
+                    let id = blake3::hash(format!("{cpv}::{name}").as_bytes()).to_hex();
+                    let (first_seen, last_updated) = self.package_dates[atom.as_str()];
+                    let mut base = json!({
+                        "id":id.as_str(),"atom":atom,"name":cpv.package(),"category":cpv.category(),
+                        "version":cpv.pvr(),"repo":name,"rank":self.ranks[cpv.version()],"alpha":self.alphabetical[&atom],
+                        "first_seen":first_seen,"last_updated":last_updated,"added":added,"updated":updated,"date_source":kind,"source":source
+                    });
+                    row.as_object_mut()
+                        .unwrap()
+                        .append(base.as_object_mut().unwrap());
+                    report.record_filters(&row);
+                    report.partial += usize::from(row["partial"] == true);
+                    report.dated += usize::from(added > 0);
+                    serde_json::to_writer(&mut out, &row)?;
+                    writeln!(&mut out)?;
+                    report.indexed += 1;
+                }
+            }
+            let count = report.indexed - start;
+            if timeline.has_history {
+                missing_dates(
+                    report,
+                    name,
+                    kind,
+                    count - (report.dated - dated_start),
+                    &undated,
+                );
+            }
+            check_empty(report, &overlay, count, self.opts.tolerant)?;
+            eprintln!(
+                "{name}: {count} ebuilds, {} partial",
+                report.partial - partial_start
+            );
+        }
+        report.descriptions = votes.winners();
+        Ok(())
+    }
+}
+fn missing_dates(
+    report: &mut Report,
+    name: &str,
+    kind: &str,
+    without_dates: usize,
+    undated: &[String],
+) {
+    let mtime = matches!(kind, "cvs" | "rsync");
+    if without_dates > 0 {
+        report
+            .record(
+                name,
+                "unavailable",
+                "history",
+                date_label(kind),
+                if mtime {
+                    format!("{without_dates} ebuilds have no readable modification time.")
+                } else if without_dates == 1 {
+                    "One ebuild path has no recorded addition in this history.".to_owned()
+                } else {
+                    format!(
+                        "{without_dates} ebuild paths have no recorded addition in this history."
+                    )
+                },
+                "Dates omitted",
+            )
+            .with_log(&format!(
+                "No timestamp found. Showing {} of {without_dates} undated paths.\n{}",
+                undated.len(),
+                undated.join("\n")
+            ));
+    }
+}
+fn check_empty(report: &mut Report, overlay: &Overlay, count: usize, tolerant: bool) -> Result<()> {
+    let name = &overlay.name;
+    if count == 0 {
+        if !tolerant || name == "gentoo" {
+            return Err(format!("{name} has no readable ebuilds").into());
+        }
+        let empty = overlay.cpvs.is_empty() && !report.has_skipped_files(name);
+        if empty {
+            report.empty_repos.push(name.clone());
+        }
+        report.record(
+            name,
+            "unavailable",
+            if empty { "empty" } else { "repository" },
+            "Repository",
+            if empty {
+                "No ebuild files found."
+            } else {
+                "No readable ebuilds found."
+            },
+            "Skipped",
+        );
+    }
+    Ok(())
+}
+fn scan() -> Result<()> {
+    let opts = options()?;
+    let temp = tempfile::tempdir()?;
+    let mut config = Config::new("gpo", "");
+    let mut report = sync_report(&opts);
     let overlays = open(&opts, &mut config, temp.path(), &mut report)?;
     if opts.generate {
-        config.finalize()?
+        config.finalize()?;
     }
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(opts.jobs)
@@ -717,133 +903,26 @@ fn scan() -> Result<()> {
         .parent()
         .filter(|v| !v.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let tmp = tempfile::NamedTempFile::new_in(parent)?;
-    let mut out = BufWriter::new(tmp.as_file());
-    for (overlay, timeline) in overlays.into_iter().zip(timelines) {
-        let name = &overlay.name;
-        let dated_start = report.dated;
-        let mut undated = Vec::new();
-        let start = report.indexed;
-        let partial_start = report.partial;
-
-        // A master can supply executable eclasses. In auto mode use cache
-        // and static data for that tree, without limiting unrelated overlays.
-        let generate = opts.generate
-            && overlay
-                .repo
-                .as_ref()
-                .is_some_and(|repo| !repo.trees().any(|tree| opts.cache_only.contains(tree.id())));
-        let kind = transport(&opts, name);
-        let mtime = matches!(kind, "cvs" | "rsync");
-        // Bound memory even for Gentoo. Rayon preserves input order on collect,
-        // so the only writer emits reproducible documents and diagnostics.
-        for (batch, times) in overlay.cpvs.chunks(64).zip(timeline.dates.chunks(64)) {
-            let parsed = pool.install(|| {
-                batch
-                    .par_iter()
-                    .map(|cpv| {
-                        let mut local = Report::default();
-                        let mut warning = None;
-                        let parsed = parse_one(
-                            &overlay,
-                            cpv,
-                            generate,
-                            opts.tolerant,
-                            &mut local,
-                            &mut warning,
-                        )
-                        .map_err(|e| e.to_string());
-                        (parsed, local, warning)
-                    })
-                    .collect::<Vec<_>>()
-            });
-            for ((cpv, &(added, updated)), (result, mut local, warning)) in
-                batch.iter().zip(times).zip(parsed)
-            {
-                report.skipped += local.skipped;
-                report.issues.append(&mut local.issues);
-                if report.partial - partial_start < 8
-                    && let Some(message) = warning
-                {
-                    eprintln!("{message}");
-                }
-                let Some((source, mut row)) = result? else {
-                    continue;
-                };
-                if added == 0 && undated.len() < 12 {
-                    undated.push(cpv.relpath().to_string());
-                }
-                let atom = cpv.cpn().to_string();
-                let id = blake3::hash(format!("{cpv}::{name}").as_bytes()).to_hex();
-                let (first_seen, last_updated) = package_dates[atom.as_str()];
-                let mut base = json!({
-                    "id":id.as_str(),"atom":atom,"name":cpv.package(),"category":cpv.category(),
-                    "version":cpv.pvr(),"repo":name,"rank":ranks[cpv.version()],"alpha":alphabetical[&atom],
-                    "first_seen":first_seen,"last_updated":last_updated,"added":added,"updated":updated,"date_source":kind,"source":source
-                });
-                row.as_object_mut()
-                    .unwrap()
-                    .append(base.as_object_mut().unwrap());
-                report.partial += usize::from(row["partial"] == true);
-                report.dated += usize::from(added > 0);
-                serde_json::to_writer(&mut out, &row)?;
-                writeln!(&mut out)?;
-                report.indexed += 1;
-            }
-        }
-        let count = report.indexed - start;
-        let without_dates = count - (report.dated - dated_start);
-        if timeline.has_history && without_dates > 0 {
-            report.record(
-                name,
-                "unavailable","history",
-                date_label(kind),
-                if mtime {format!("{without_dates} ebuilds have no readable modification time.")} else if without_dates == 1 {
-                    "One ebuild path has no recorded addition in this history.".to_owned()
-                } else {
-                    format!(
-                        "{without_dates} ebuild paths have no recorded addition in this history."
-                    )
-                },
-                "Dates omitted",
-            ).with_log(&format!("No timestamp found. Showing {} of {without_dates} undated paths.\n{}", undated.len(), undated.join("\n")));
-        }
-        if count == 0 {
-            if !opts.tolerant || name == "gentoo" {
-                return Err(format!("{name} has no readable ebuilds").into());
-            }
-            let empty = overlay.cpvs.is_empty() && !report.has_skipped_files(name);
-            if empty {
-                report.empty_repos.push(name.clone());
-            }
-            report.record(
-                name,
-                "unavailable",
-                if empty { "empty" } else { "repository" },
-                "Repository",
-                if empty {
-                    "No ebuild files found."
-                } else {
-                    "No readable ebuilds found."
-                },
-                "Skipped",
-            );
-        }
-        eprintln!(
-            "{name}: {count} ebuilds, {} partial",
-            report.partial - partial_start
-        );
-    }
+    let snapshot = tempfile::NamedTempFile::new_in(parent)?;
+    let mut out = BufWriter::new(snapshot.as_file());
+    let context = ScanContext {
+        opts: &opts,
+        pool: &pool,
+        package_dates: &package_dates,
+        ranks: &ranks,
+        alphabetical: &alphabetical,
+    };
+    context.write_packages(overlays, timelines, &mut report, &mut out)?;
     if report.indexed == 0 {
         return Err("no ebuilds to publish".into());
     }
     out.flush()?;
     drop(out);
-    report.issues.sort_by_key(|issue| issue.priority());
+    report.issues.sort_by_key(report::Issue::priority);
     let issues = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer(issues.as_file(), &report)?;
     issues.persist(opts.output.with_extension("issues.json"))?;
-    tmp.persist(&opts.output)?;
+    snapshot.persist(&opts.output)?;
     eprintln!(
         "Wrote {} ebuilds ({} partial, {} with dates), {} skipped, {} diagnostics",
         report.indexed,

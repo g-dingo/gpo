@@ -1,12 +1,17 @@
 name: portage-index
 
 x-app: &app
-  build: .
+  build:
+    context: .
+    args:
+      GPO_REVISION: ${GPO_REVISION:-}
+      GPO_REVISION_DATE: ${GPO_REVISION_DATE:-}
   init: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
 x-search: &search
+  GPO_LOG_LEVEL: ${GPO_LOG_LEVEL:-info}
   TYPESENSE_HOST: typesense
   TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-local-gpo-dev-key}
   GPO_COLLECTION: ${GPO_COLLECTION:-gpo_packages}
@@ -25,7 +30,11 @@ services:
     <<: *app
     command: ["gpo-job", "sync"]
     environment:
+      GPO_LOG_LEVEL: ${GPO_LOG_LEVEL:-info}
+      GPO_SYNC_LOG_LEVEL: ${GPO_SYNC_LOG_LEVEL:-}
       GPO_REPOS: ${GPO_REPOS:-gentoo guru}
+      GPO_NEWS_URL: ${GPO_NEWS_URL:-}
+      GPO_GLSA_URL: ${GPO_GLSA_URL:-}
       GPO_XML: ${GPO_XML:-}
       GPO_CUSTOM_OVERLAYS: /etc/gpo-custom-overlays.json
       GPO_HISTORY: ${GPO_HISTORY:-1}
@@ -54,11 +63,58 @@ services:
     environment:
       # Use the selected repositories in /state/registry.json, including custom ones.
       GPO_SCAN_JOBS: ${GPO_SCAN_JOBS:-4}
+      GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
+      GPO_PKGCHECK_BACKGROUND: ${GPO_PKGCHECK_BACKGROUND:-1}
+      GPO_PKGCHECK_GENTOO_TIMEOUT: ${GPO_PKGCHECK_GENTOO_TIMEOUT:-7200}
+      GPO_PKGCHECK_NET: ${GPO_PKGCHECK_NET:-1}
       GPO_GENERATE: ${GPO_GENERATE:-auto}
       GPO_KEEP_GOING: ${GPO_KEEP_GOING:-auto}
     network_mode: none
+    volumes: [repositories:/state:ro, snapshots:/output, qa:/qa:ro]
+    pids_limit: 256
+    tmpfs: [/tmp]
+
+  qa-offline:
+    <<: *app
+    depends_on:
+      index: {condition: service_completed_successfully}
+    command: ["gpo-job", "qa-offline"]
+    environment:
+      GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
+      GPO_PKGCHECK_BACKGROUND: ${GPO_PKGCHECK_BACKGROUND:-1}
+      GPO_PKGCHECK_GENTOO_TIMEOUT: ${GPO_PKGCHECK_GENTOO_TIMEOUT:-7200}
+    network_mode: none
+    cpu_shares: 128
     volumes: [repositories:/state:ro, snapshots:/output]
     pids_limit: 256
+    tmpfs: [/tmp]
+
+  qa-proxy:
+    <<: *app
+    command: ["python3", "/usr/local/bin/qa_proxy.py"]
+    read_only: true
+    networks: [checks, egress]
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',8081),2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  qa-net:
+    <<: *app
+    depends_on:
+      index: {condition: service_completed_successfully}
+      qa-proxy: {condition: service_healthy}
+    command: ["gpo-job", "qa-net"]
+    environment:
+      GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
+      GPO_PKGCHECK_NET: ${GPO_PKGCHECK_NET:-1}
+      GPO_QA_BATCH: ${GPO_QA_BATCH:-256}
+    read_only: true
+    networks: [checks]
+    pids_limit: 128
+    volumes: [repositories:/state:ro, snapshots:/output:ro, qa:/qa]
     tmpfs: [/tmp]
 
   index:
@@ -67,7 +123,9 @@ services:
       typesense: {condition: service_started}
       scan: {condition: service_completed_successfully}
     command: ["gpo-job", "index"]
-    environment: *search
+    environment:
+      <<: *search
+      GPO_INDEX_LOG_LEVEL: ${GPO_INDEX_LOG_LEVEL:-}
     volumes: [snapshots:/output]
     networks: [backend]
 
@@ -77,6 +135,7 @@ services:
       index: {condition: service_completed_successfully}
     environment:
       <<: *search
+      GPO_WEB_LOG_LEVEL: ${GPO_WEB_LOG_LEVEL:-}
       GPO_LISTEN: 0.0.0.0
       GPO_PUBLIC_URL: ${GPO_PUBLIC_URL:-http://127.0.0.1:${GPO_PORT:-8080}}
       GPO_REGISTRY: /state/registry.json
@@ -94,6 +153,8 @@ services:
       retries: 12
 
 networks:
+  checks: {internal: true}
+  egress: {}
   backend: {internal: true}
   default: {}
 volumes:
@@ -101,3 +162,4 @@ volumes:
   repositories: {}
   snapshots: {}
   logs: {}
+  qa: {}

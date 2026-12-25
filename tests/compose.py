@@ -39,7 +39,7 @@ def invoke(tmp, service, *, invalid=None, **extra):
 def test(tmp):
     shutil.copyfile(ROOT / "scripts/job.sh", tmp / "gpo-job")
     (tmp / "gpo-job").chmod(0o755)
-    for program in ("gpo-sync", "gpo-scan", "gpo"):
+    for program in ("gpo-sync", "gpo-scan", "gpo", "gpo-qa"):
         path = tmp / program
         path.write_text(f"#!/bin/sh\nprintf '%s\\0' {program} \"$@\"\n")
         path.chmod(0o755)
@@ -58,9 +58,28 @@ echo '{"ok":true}'
             "/etc/gpo-custom-overlays.json", "--sync-timeout", "900", "--connect-timeout", "45",
             "--stall-timeout", "240", "--feed-timeout", "15", "--check-timeout", "15", "--keep-going"]
     scan = ["gpo-scan", "--state", "/state", "--output", "/output/packages.jsonl", "--jobs"]
+    qa = ["gpo-qa", "/state", "/output"]
+    prepare = [*qa, "prepare"]
     assert invoke(tmp, defaults["sync"]) == [*base, "gentoo", "guru"]
-    assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto"]
+    assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto", *prepare]
     assert "GPO_REPOS" not in defaults["scan"]["environment"]
+    assert defaults["scan"]["environment"]["GPO_PKGCHECK_GENTOO_TIMEOUT"] == "7200"
+    assert defaults["scan"]["network_mode"] == "none"
+    worker = defaults["qa-offline"]
+    assert worker["network_mode"] == "none"
+    assert invoke(tmp, worker) == [*qa, "background"]
+    assert invoke(tmp, worker, GPO_PKGCHECK="0") == []
+    assert invoke(tmp, worker, GPO_PKGCHECK_BACKGROUND="0") == []
+    for service in ("web", "index"):
+        assert "qa-offline" not in defaults[service]["depends_on"]
+    net = defaults["qa-net"]
+    assert set(net["networks"]) == {"checks"}
+    assert "TYPESENSE_API_KEY" not in net["environment"]
+    assert "qa-net" not in defaults["web"]["depends_on"]
+    assert not defaults["qa-proxy"].get("ports")
+    assert not defaults["qa-proxy"].get("volumes")
+    assert all(v.get("read_only") for v in net["volumes"] if v["target"] != "/qa")
+    assert invoke(tmp, net, GPO_PKGCHECK_NET="0") == []
     assert invoke(tmp, defaults["sync"], GPO_REPOS="all", GPO_RSYNC="1",
                   GPO_HISTORY="0") == [*base, "--rsync", "--no-history", "--all"]
 
@@ -93,15 +112,16 @@ TYPESENSE_API_KEY=fixture-key
         "--custom-overlays", mount["target"], "--sync-timeout", "51", "--connect-timeout", "52",
         "--stall-timeout", "53", "--feed-timeout", "54", "--check-timeout", "55",
         "--rsync", "--no-history", "gentoo", "guru", "test-kit"]
-    assert invoke(tmp, config["scan"]) == [*scan, "3", "--strict", "--generate"]
+    assert invoke(tmp, config["scan"]) == [*scan, "3", "--strict", "--generate", *prepare]
     assert invoke(tmp, config["scan"], GPO_KEEP_GOING="1",
-                  GPO_GENERATE="0") == [*scan, "3", "--keep-going"]
+                  GPO_GENERATE="0") == [*scan, "3", "--keep-going", *prepare]
     for job in ("sync", "scan"):
         invoke(tmp, config[job], invalid="GPO_KEEP_GOING", GPO_KEEP_GOING="typo")
     for key, value in [("GPO_REPOS", "gentoo --list"), ("GPO_REPOS", "*,"),
                        ("GPO_HISTORY", "auto"), ("GPO_RSYNC", "2")]:
         invoke(tmp, sync, invalid=key, **{key: value})
     invoke(tmp, config["scan"], invalid="GPO_GENERATE", GPO_GENERATE="sometimes")
+    invoke(tmp, config["scan"], invalid="GPO_PKGCHECK", GPO_PKGCHECK="sometimes")
 
     for name in ("web", "index"):
         assert config[name]["environment"]["GPO_COLLECTION"] == "custom_index"
@@ -121,7 +141,7 @@ TYPESENSE_API_KEY=fixture-key
 
     fixtures = services(tmp, fixtures=True, GPO_TEST_GENERATE="true")
     assert fixtures["sync"]["environment"]["GPO_XML"] == "/fixtures/repositories.xml"
-    assert invoke(tmp, fixtures["scan"]) == [*scan, "4", "--keep-going", "--generate"]
+    assert invoke(tmp, fixtures["scan"]) == [*scan, "4", "--keep-going", "--generate", *qa]
 
 
 if __name__ == "__main__":

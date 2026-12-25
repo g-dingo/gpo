@@ -1,3 +1,4 @@
+#include <gpo/trace.hpp>
 #include "io.hpp"
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -71,11 +72,12 @@ static Task<void> respond(Backend& backend, tcp::socket& sock) {
         req.target() == "/issues" || req.target() == "/issues/")
         res.set("X-Robots-Tag", "noindex, follow");
     res.set("Content-Security-Policy",
-            "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+            "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; "
             "frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'");
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
-    res.set(http::field::cache_control, reply.mime.starts_with("text/css") || reply.mime.starts_with("image/")
+    res.set(http::field::cache_control, reply.mime == "font/woff2" || reply.mime.starts_with("text/css") ||
+                                                reply.mime.starts_with("image/")
                                             ? "public, max-age=3600"
                                             : "no-cache");
     if (!reply.location.empty())
@@ -90,7 +92,7 @@ static Task<void> respond(Backend& backend, tcp::socket& sock) {
     co_await http::async_write(sock, res, asio_awaitable);
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
-    QUILL_LOG_INFO(web_logger, "{} \"{} {}\" {} {}B {}us", peer, string(req.method_string()),
+    QUILL_LOG_INFO(app_logger, "{} \"{} {}\" {} {}B {}us", peer, string(req.method_string()),
                    access_target(req.target()), reply.status, res.body().size(), elapsed.count());
 }
 
@@ -103,11 +105,13 @@ static Task<void> session(Backend& backend, tcp::socket sock, unsigned& count) {
         auto [done, timeout] =
             co_await corral::anyOf(respond(backend, sock), corral::sleepFor(backend.io, 20s));
         if (!done)
-            QUILL_LOG_WARNING(web_logger, "HTTP session timed out");
+            QUILL_LOG_WARNING(app_logger, "HTTP session timed out");
     } catch (const boost::system::system_error& e) {
-        QUILL_LOG_WARNING(web_logger, "Incomplete HTTP exchange: {}", e.code().message());
+        gpo::log_exception();
+        QUILL_LOG_WARNING(app_logger, "Incomplete HTTP exchange: {}", e.code().message());
     } catch (const std::exception& e) {
-        QUILL_LOG_ERROR(web_logger, "Session failed: {}", e.what());
+        gpo::log_exception();
+        QUILL_LOG_ERROR(app_logger, "Session failed: {}", e.what());
     }
 }
 
@@ -115,7 +119,7 @@ Task<void> Backend::serve() {
     tcp::endpoint ep(asio::ip::make_address(config.listen), config.http_port);
     tcp::acceptor acceptor(io, ep);
     unsigned active = 0;
-    QUILL_LOG_INFO(web_logger, "Listening on {}:{}", config.listen, config.http_port);
+    QUILL_LOG_INFO(app_logger, "Listening on {}:{}", config.listen, config.http_port);
     CORRAL_WITH_NURSERY(clients) {
         for (;;) {
             auto sock = co_await acceptor.async_accept(io, asio_awaitable);

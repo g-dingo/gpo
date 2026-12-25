@@ -1,6 +1,9 @@
 *
 !conanfile.txt
 !CMakeLists.txt
+!cmake/
+!cmake/warnings.cmake
+!.clang-tidy
 !src/
 !src/**
 !web/
@@ -14,6 +17,9 @@
 !tests/unit.cpp
 !scripts/
 !scripts/job.sh
+!scripts/qa.py
+!scripts/qa_network.py
+!scripts/qa_proxy.py
 parser/target
 !parser/tests/
 !parser/tests/**
