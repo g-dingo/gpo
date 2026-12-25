@@ -1,4 +1,4 @@
-// Progressive enhancement. Submit, filters and page links stay native.
+// Progressive enhancement. Every enhanced link still works as a plain GET.
 (() => {
   function enhancePage(root) {
     for (const pre of root.querySelectorAll("pre")) {
@@ -59,9 +59,12 @@
   const form = document.getElementById("search");
   const results = document.getElementById("results");
   const status = document.getElementById("status");
-  if (!form || !results || !window.fetch || !window.AbortController) return;
-  const input = form.elements.q;
+  if (!results || !status || !window.fetch || !window.AbortController) return;
+  const input = form?.elements.q;
+  const initialPath = location.pathname;
+  const initialCanonical = document.querySelector('link[rel="canonical"]')?.href;
   let timer, pending, sequence = 0;
+  let displayed = location.pathname + location.search;
 
   function cancel() {
     ++sequence;
@@ -106,11 +109,33 @@
     }
   }
 
-  async function search(id) {
+  function search(id) {
     const url = new URL(form.action);
     for (const [key, value] of new FormData(form)) {
       if (value) url.searchParams.append(key, value);
     }
+    loadResults(id, url, "replace");
+  }
+
+  function syncForm(url) {
+    if (!form) return;
+    input.value = url.searchParams.get("q") || "";
+    const sort = url.searchParams.get("sort");
+    let field = form.querySelector('input[name="sort"]');
+    if (!sort) {
+      field?.remove();
+    } else {
+      if (!field) {
+        field = document.createElement("input");
+        field.type = "hidden";
+        field.name = "sort";
+        input.after(field);
+      }
+      field.value = sort;
+    }
+  }
+
+  async function loadResults(id, url, mode) {
     pending = new AbortController();
     results.setAttribute("aria-busy", "true");
     try {
@@ -123,12 +148,17 @@
       if (id !== sequence) return;
       // The response contains the same escaped results fragment as a full GET.
       // Keep the search form in place to preserve the cursor and IME state.
+      if (typeof data.html !== "string") throw new Error("Missing results");
       updateResults(data.html);
+      if (mode !== "replace") syncForm(url);
       document.title = data.title;
       const stamp = document.getElementById("index-time");
       if (stamp && data.index_time) stamp.innerHTML = data.index_time;
-      history.replaceState(null, "", url);
-      const canonical = !url.search && form.dataset.canonical;
+      if (mode === "push") history.pushState(null, "", url);
+      if (mode === "replace") history.replaceState(null, "", url);
+      displayed = url.pathname + url.search;
+      const canonical = !url.search && (url.pathname === initialPath && initialCanonical ||
+        form?.dataset.canonical || (!form && url.href));
       document.querySelector('meta[name="robots"]').content = canonical ? "index, follow" : "noindex, follow";
       const link = document.querySelector('link[rel="canonical"]');
       if (canonical) {
@@ -139,17 +169,46 @@
       } else {
         link?.remove();
       }
-      const heading = results.querySelector(".results h2, .catalog h2");
-      status.textContent = heading ? heading.textContent : "Results updated";
+      const heading = results.querySelector(".results h2, .catalog h2, .detail h2");
+      status.textContent = (heading?.textContent || "Results updated") +
+        ", page " + (url.searchParams.get("page") || "1");
+      if (mode === "push") {
+        const top = heading || results;
+        top.tabIndex = -1;
+        top.focus({preventScroll: true});
+        top.scrollIntoView?.({block: "start"});
+      }
       status.className = "sr";
     } catch (error) {
       if (id !== sequence || error.name === "AbortError") return;
+      if (mode !== "replace") {
+        location.assign(url.href);
+        return;
+      }
       status.className = "wrap note search-error";
       status.textContent = "Live search is unavailable. Press Enter to search.";
     } finally {
       if (id === sequence) results.removeAttribute("aria-busy");
     }
   }
+
+  results.addEventListener("click", event => {
+    const link = event.target.closest(".pager a[href], .sort a[href]");
+    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+        event.metaKey || event.shiftKey || event.altKey || link.target || link.hasAttribute("download")) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin) return;
+    event.preventDefault();
+    cancel();
+    loadResults(sequence, url, url.href === location.href ? "restore" : "push");
+  });
+  window.addEventListener("popstate", () => {
+    cancel();
+    if (displayed !== location.pathname + location.search)
+      loadResults(sequence, new URL(location.href), "restore");
+  });
+  window.addEventListener("pagehide", cancel);
+  if (!form) return;
 
   function schedule(event) {
     cancel();
@@ -243,5 +302,4 @@
       for (const value of values) if (value) formData.append(field.name, value);
     }
   });
-  window.addEventListener("pagehide", cancel);
 })();

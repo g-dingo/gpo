@@ -120,8 +120,23 @@ class IndexTests(unittest.TestCase):
         self.assertNotIn("retired", highlighted[0])
         self.assertIn('href="https://example.org/gentoo.git"', directory)
 
+    def test_sort_directions(self):
+        def atoms(order):
+            return [item["atom"] for item in api("/api/search?q=for&sort=" + order)["items"]]
+
+        for key, reverse in [("name", "name_desc"), ("first_seen", "first_seen_asc")]:
+            self.assertEqual(atoms(key), list(reversed(atoms(reverse))))
+        # Ink has an unknown update date and stays last in both directions.
+        for order in ("updated", "updated_asc"):
+            self.assertEqual(atoms(order), ["app-editors/quill", "dev-libs/ink"])
+        self.assertEqual(api("/api/search?sort=first_seen_asc")["items"][-1]["atom"], "app-editors/archive")
+        self.assertTrue(api("/api/search?q=quill&sort=relevance_asc")["items"])
+        self.assertIn("sort=name_desc", fetch("/?sort=name")[0])
+
     def test_live_search(self):
         for path, phrase in [("/?q=quill&repo=gentoo", "app-editors/quill"),
+                             ("/?sort=name_desc&page=2", "Previous"),
+                             ("/app-editors/quill", "Ebuilds"),
                              ("/?arch=amd64&arch=~arm64&exclude_category=dev-libs", "app-editors/quill"),
                              ("/?sort=updated&exclude_flag=spell&arch=~amd64", "app-editors/quill"),
                              ("/issues?repo=gone", "fatal:"),

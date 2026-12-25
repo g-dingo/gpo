@@ -340,7 +340,7 @@ Task<Reply> Backend::handle(string target, bool live) {
         p.origin = config.origin;
         if (p.path == "/newest")
             co_return Reply{.status = 301, .body = {}, .location = url("/", p.args)};
-        p.live = live && !p.api && (!p.directory.empty() || p.path == "/");
+        p.live = live && !p.api && (p.detail || !p.directory.empty() || p.path == "/");
         // Native GET forms send empty optional text fields. Redirect only
         // package pages to a compact, shareable URL with the selected values.
         if (p.empty_filter && !p.live && p.path == "/")

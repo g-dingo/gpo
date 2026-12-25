@@ -1,6 +1,6 @@
 # Portage Index
 
-A Gentoo package and overlay browser inspired by [GPO](https://gpo.zugaina.org/). All pages, search forms, filters and expandable entries work with JavaScript disabled. When JavaScript is available, a small same-origin script updates results while you type. No frontend build or Node.js runtime is required.
+A Gentoo package and overlay browser inspired by [GPO](https://gpo.zugaina.org/). All pages, search forms, filters and expandable entries work with JavaScript disabled. When JavaScript is available, a small same-origin script updates results while you type or select a page or sort order. Page and sort links support Back and Forward. No frontend build or Node.js runtime is required.
 
 ## Run with Docker Compose
 
@@ -268,7 +268,7 @@ Set `GPO_SYNC_LOG_LEVEL=trace_l2` to trace subprocess pipe reads. Loggers such a
 | `/healthz` | Active collection status and ebuild count |
 | `/robots.txt`, `/sitemap.xml` | Crawler rules and canonical URLs from the published collection |
 
-Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. HTML and `/api/search` default to `sort=relevance` with a search term and `sort=first_seen` otherwise. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
+Search accepts `q`, `category`, `repo`, `arch`, `flag`, `dep`, `page` and `sort`. HTML and `/api/search` default to `sort=relevance` with a search term and `sort=first_seen` otherwise. Use `sort=updated` for the most recently updated packages, `sort=name` for alphabetical order or `sort=relevance` for text matches. Use `sort=name_desc`, `sort=first_seen_asc`, `sort=updated_asc` or `sort=relevance_asc` for the reverse direction. Unknown and future dates sort after valid dates. The package field `first_seen` is a Unix timestamp in seconds, or `0` for unknown dates. All filters have to match the same ebuild version. Reverse dependencies show references without resolving a particular Portage profile.
 
 The same filter syntax works on `/` and `/api/search`. Repeat a filter parameter or separate values with commas. Duplicate selections count once. Up to 48 distinct filter values fit in a request, subject to the 4,096-byte request target limit. If the same value is both included and excluded, the exclusion takes precedence.
 
@@ -294,7 +294,7 @@ For a public deployment, set `GPO_PUBLIC_URL=https://packages.example.org` in `.
 
 ### Live search and concurrency
 
-Search forms use GET. The optional `/search.js` waits 180 ms after typing, changing a checkbox or cycling an architecture, cancels older requests and sends the current form filters with `Accept: application/vnd.portage-index+json`. The server replies with a JSON object containing `title`, the same escaped results fragment in `html` and the footer timestamp fragment in `index_time`. The response has `Vary: Accept`. A failed live request leaves native search available. The separate `/api/search` and `/api/package` routes serve structured package data.
+Search forms use GET. The optional `/search.js` waits 180 ms after typing, changing a checkbox or cycling an architecture, cancels older requests and sends the current form filters with `Accept: application/vnd.portage-index+json`. The server replies with a JSON object containing `title`, the same escaped results fragment in `html` and the footer timestamp fragment in `index_time`. The response has `Vary: Accept`. Pagination and sorting use the same JSON format immediately on click. If loading fails, the browser follows the original link. A failed live request leaves native search available. The separate `/api/search` and `/api/package` routes serve structured package data.
 
 The C++ sync service runs a fixed number of Corral workers in one nursery on Boost.Asio. Boost.Process starts clients with argument vectors. The worker drains stdout and stderr together to EOF before awaiting exit.
 

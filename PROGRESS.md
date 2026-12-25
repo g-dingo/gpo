@@ -280,3 +280,12 @@ masters. Kept single-worker JSON scans and the separate network pass.
 Verified nine QA tests, Compose and refresh checks, 35 native HTTP tests,
 and identical findings across two real fixture passes with pkgcheck 0.10.50
 and Gentoo::PerlMod::Version v0.8.1. Container build and VPS timing pending.
+
+### Live pagination and reversible package sorting
+
+Page and sort links use the existing negotiated JSON fragment response,
+including on ebuild detail pages. Plain GET links still render full HTML.
+Added reverse directions for name, first appearance, update date and relevance.
+Verified both C++ tests, 36 HTTP tests and nine QA tests. A local jsdom run
+exercised page navigation, sorting, Back, Forward and typing after sorting
+against the fixture server. No interactive browser or w3m run.

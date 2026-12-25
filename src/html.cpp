@@ -241,6 +241,8 @@ Reply search_page(const Plan& p, const string& title, const string& banner, stri
 string change(const Plan& p, const string& key, const string& value) {
     auto args = p.args;
     args.erase("page");
+    if (p.detail)
+        args.erase("atom");
     args.erase(key);
     if (key == "kind" || key == "source")
         args.erase("exclude_" + key);
@@ -475,15 +477,26 @@ string sidebar(const Plan& p, const Facets& facets) {
 
 string sort_menu(const Plan& p) {
     auto key = package_sort(p.args);
-    const Params sorts{{"first_seen", "First appearance"},
-                       {"updated", "Last updated"},
+    const Params sorts{{"first_seen", "First appearance ↓"},
+                       {"first_seen_asc", "First appearance ↑"},
+                       {"updated", "Last updated ↓"},
+                       {"updated_asc", "Last updated ↑"},
                        {"name", "Name A–Z"},
-                       {"relevance", "Relevance"}};
+                       {"name_desc", "Name Z–A"},
+                       {"relevance", "Relevance ↓"},
+                       {"relevance_asc", "Relevance ↑"}};
     string s =
         "<details class=\"sort\"><summary>" + icon("sort") + sorts.at(key) + icon("down") + "</summary><div>";
-    for (auto [k, v] : sorts)
-        if (k != key && (k != "relevance" || p.args.contains("q")))
-            s += "<a href=\"" + change(p, "sort", k) + "\">" + v + "</a>";
+    for (const auto& [k, v] : sorts) {
+        if (k == key || (k.starts_with("relevance") && !p.args.contains("q")))
+            continue;
+        string label = v;
+        if (k.starts_with("first_seen") || k.starts_with("updated"))
+            label = v.substr(0, v.rfind(' ')) + (k.ends_with("_asc") ? " · Oldest first" : " · Newest first");
+        else if (k.starts_with("relevance"))
+            label = k.ends_with("_asc") ? "Least relevant first" : "Most relevant first";
+        s += "<a href=\"" + change(p, "sort", k) + "\">" + label + "</a>";
+    }
     return s + "</div></details>";
 }
 string category_icon(const string& category) {
@@ -843,11 +856,12 @@ Reply listing(const Plan& p, const Data& data, const Registry& registry) {
                count(data.total_ebuilds) + (data.total_ebuilds == 1 ? " ebuild" : " ebuilds") +
                " in the full index</p>" + chips(p);
     auto sort = package_sort(p.args);
-    if (sort == "first_seen")
-        s += "<p class=\"note\">Newest packages first, by the earliest known appearance of each "
+    if (sort == "first_seen" || sort == "first_seen_asc") {
+        s += sort == "first_seen" ? "<p class=\"note\">Newest" : "<p class=\"note\">Oldest";
+        s += " packages first, by the earliest known appearance of each "
              "<code>category/name</code> across all indexed overlays. New versions keep the original "
              "date.</p>";
-    else if (sort == "updated")
+    } else if (sort == "updated" || sort == "updated_asc")
         s += "<p class=\"note\">Sorted by the latest addition or edit of a current ebuild across all "
              "indexed overlays. Future dates appear last.</p>";
     s += "<div class=\"panel\">";
@@ -1623,7 +1637,7 @@ string version(const Package& item, const Registry& registry, int64_t now) {
     return out + "</div></details>";
 }
 
-string details_page(const Plan& p, const Data& data, const Registry& registry) {
+Reply details_page(const Plan& p, const Data& data, const Registry& registry) {
     const auto& rows = data.items;
     if (rows.empty())
         throw ClientError(404, "Version page not found.");
@@ -1643,8 +1657,13 @@ string details_page(const Plan& p, const Data& data, const Registry& registry) {
         atom + " for Gentoo. " +
         (item.description.empty() ? "Compare ebuild versions, overlays, keywords and USE flags."
                                   : item.description);
-    return layout("/", atom, s + pager(p, data.found) + "</div>", p.indexed_at,
-                  page_metadata(p, package_url(item), description));
+    s += pager(p, data.found) + "</div>";
+    if (p.live)
+        return {200, json_live(std::move(s), atom + " · Portage Index", index_time(p.indexed_at)),
+                "application/json"};
+    return {200, layout("/", atom, "<div id=\"results\">" + s +
+                                       R"(</div><span class="sr" id="status" role="status"></span>)",
+                        p.indexed_at, page_metadata(p, package_url(item), description))};
 }
 
 Reply source(const Plan& p, const Package& d) {
@@ -1709,7 +1728,7 @@ Reply render(const Plan& p, const Data& data, const Registry& registry) {
     if (p.source)
         return source(p, data.items.at(0));
     if (p.detail)
-        return {200, details_page(p, data, registry)};
+        return details_page(p, data, registry);
     if (p.path == "/issues")
         return issues(p, registry);
     if (p.path.starts_with("/news/"))

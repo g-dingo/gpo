@@ -537,22 +537,29 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
         p.category_choices = choices("category");
         p.repo_choices = choices("repo");
         auto sort = package_sort(p.args);
-        if (sort == "first_seen" || sort == "updated") {
+        const bool oldest = sort == "first_seen_asc" || sort == "updated_asc";
+        if (sort == "first_seen" || sort == "updated" || oldest) {
             // All versions share both package dates. Rank future timestamps
             // last before grouping and paging, even on a filtered search.
-            const string field = sort == "first_seen" ? "first_seen" : "last_updated";
+            const string field = sort.starts_with("first_seen") ? "first_seen" : "last_updated";
             ts["sort_by"] =
-                "_eval(" + field + ":<=" + std::to_string(p.now) + "):desc," + field + ":desc,rank:desc";
+                "_eval(" + field + ":<=" + std::to_string(p.now) + " && " + field +
+                ":>0):desc," + field +
+                (oldest ? ":asc,rank:desc" : ":desc,rank:desc");
         } else if (sort == "name")
             ts["sort_by"] = "alpha:asc,rank:desc,added:desc";
-        else if (sort == "relevance") {
+        else if (sort == "name_desc")
+            ts["sort_by"] = "alpha:desc,rank:desc,added:desc";
+        else if (sort == "relevance" || sort == "relevance_asc") {
+            const string order = sort == "relevance" ? ":desc" : ":asc";
             if (!ebuild.empty())
-                ts["sort_by"] = "rank:desc,added:desc";
+                ts["sort_by"] = "rank" + order + ",added:desc";
             else if (component(q) || valid_atom(q)) {
                 const string field = valid_atom(q) ? "atom" : "name";
-                ts["sort_by"] = "_eval(" + field + ":=`" + q + "`):desc,_text_match:desc,rank:desc";
+                ts["sort_by"] = "_eval(" + field + ":=`" + q + "`)" + order +
+                                ",_text_match" + order + ",rank:desc";
             } else
-                ts["sort_by"] = "_text_match:desc,added:desc,rank:desc";
+                ts["sort_by"] = "_text_match" + order + ",added:desc,rank:desc";
         } else
             return std::unexpected(ClientError(400, "Unknown sort order."));
     }
