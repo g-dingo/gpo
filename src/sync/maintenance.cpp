@@ -1,3 +1,4 @@
+#include "archive_limits.hpp"
 #include <gpo/trace.hpp>
 #include "sync.hpp"
 #include "codec.hpp"
@@ -48,10 +49,6 @@ namespace {
 struct ArchiveStatus {
     bool archived = false;
     int64_t next = 0;
-};
-struct Budget {
-    int64_t reset = 0;
-    int requests = 0;
 };
 struct Cache {
     std::map<string, ArchiveStatus> projects;
@@ -126,27 +123,41 @@ Task<void> check_archives(Client& client, Registry& data, const std::set<string>
         order.push_back(key);
     }
     std::ranges::sort(order, {}, [&](const string& key) { return cache.at(key).next; });
-    auto now = system_clock::to_time_t(system_clock::now());
+    auto timestamp = [] { return duration_cast<seconds>(system_clock::now().time_since_epoch()).count(); };
+    Clock::time_point next_gitlab{};
     auto temp = client.cfg.state / "archive-response.json";
     for (const auto& key : order) {
         auto& status = cache.at(key);
+        const auto now = timestamp();
         if (status.next > now)
             continue;
         auto host = key.substr(0, key.find('/', 8));
         auto& budget = state.hosts[host];
-        if (budget.reset <= now)
-            budget = {now + 3600, 0};
-        if (budget.requests >= 40)
+        if (!budget.reserve(now))
             continue;
-        ++budget.requests;
+        if (host == "https://gitlab.com") {
+            const auto delay = next_gitlab - Clock::now();
+            if (delay > Clock::duration::zero())
+                co_await corral::sleepFor(client.io, delay);
+            next_gitlab = Clock::now() + seconds(1);
+        }
         status.next = now + 86400;
         try {
-            auto download = co_await client.download(key, temp, 1024 * 1024, true);
+            RateLimit limit;
+            auto download = co_await client.download(key, temp, 1024 * 1024, true, &limit);
+            const auto received = timestamp();
+            if (budget.pause(limit, received)) {
+                if (limit.status == 429)
+                    status.next = budget.reset;
+                QUILL_LOG_WARNING(
+                    app_logger, "Pausing archive checks for {} for {} seconds (HTTP {}, quota exhausted: {})",
+                    host, budget.reset - received, limit.status, limit.exhausted);
+                publish(file, write_json(state));
+            }
             if (!download) {
-                const auto& message = download.error();
-                QUILL_LOG_WARNING(app_logger, "Archive status unavailable for {}: {}", key, message);
-                if (message.starts_with("HTTP 429") || message.starts_with("HTTP 403"))
-                    budget = {now + 3600, 40};
+                if (limit.status != 429)
+                    QUILL_LOG_WARNING(app_logger, "Archive status unavailable for {}: {}", key,
+                                      download.error());
                 continue;
             }
             auto result = read_json<Response>(read_file(temp));

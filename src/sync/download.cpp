@@ -1,3 +1,4 @@
+#include "archive_limits.hpp"
 #include "sync.hpp"
 #include <boost/asio/ssl.hpp>
 #include <boost/beast/core.hpp>
@@ -70,7 +71,7 @@ Task<Status> tunnel(beast::tcp_stream& socket, const string& target) {
 
 template <class Stream>
 Task<Result<string>> get(Stream& stream, const urls::url& url, const fs::path& file, uint64_t limit,
-                         bool forward = false) {
+                         RateLimit* limit_info, bool forward = false) {
     string path(url.encoded_target());
     if (path.empty() || path.front() == '?')
         path.insert(0, "/");
@@ -103,6 +104,8 @@ Task<Result<string>> get(Stream& stream, const urls::url& url, const fs::path& f
             co_return std::unexpected("Refused HTTPS downgrade");
         co_return string(next.buffer());
     }
+    if (limit_info)
+        limit_info->read(status, parser.get());
     if (status != 200)
         co_return std::unexpected("HTTP " + std::to_string(status) + " " + string(parser.get().reason()));
     boost::system::error_code ec;
@@ -132,7 +135,8 @@ bool public_address(asio::ip::address ip) {
            !(b[0] == 192 && b[1] == 168) && !(b[0] == 198 && (b[1] == 18 || b[1] == 19));
 }
 
-Task<Status> follow(Client& client, string uri, const fs::path& file, uint64_t limit, bool feed) {
+Task<Status> follow(Client& client, string uri, const fs::path& file, uint64_t limit, bool feed,
+                    RateLimit* limit_info) {
     for (int redirects = 0; redirects <= 5; ++redirects) {
         auto parsed = urls::parse_uri(uri);
         if (!parsed)
@@ -209,9 +213,9 @@ Task<Status> follow(Client& client, string uri, const fs::path& file, uint64_t l
             co_return std::move(*connected);
         Result<string> next;
         if (tls)
-            next = co_await get(*tls, url, file, limit);
+            next = co_await get(*tls, url, file, limit, limit_info);
         else
-            next = co_await get(socket, url, file, limit, bool(proxy));
+            next = co_await get(socket, url, file, limit, limit_info, bool(proxy));
         if (!next)
             co_return std::unexpected(next.error());
         if (next->empty())
@@ -222,9 +226,9 @@ Task<Status> follow(Client& client, string uri, const fs::path& file, uint64_t l
 }
 } // namespace
 
-Task<Status> Client::download(string uri, fs::path file, uint64_t limit, bool feed) {
+Task<Status> Client::download(string uri, fs::path file, uint64_t limit, bool feed, RateLimit* limit_info) {
     const auto seconds = feed ? std::min(cfg.timeout, cfg.feed_timeout) : cfg.timeout;
-    auto [finished, timeout] = co_await corral::anyOf(follow(*this, uri, file, limit, feed),
+    auto [finished, timeout] = co_await corral::anyOf(follow(*this, uri, file, limit, feed, limit_info),
                                                       corral::sleepFor(io, std::chrono::seconds(seconds)));
     if (!finished)
         co_return std::unexpected("HTTP download timed out");

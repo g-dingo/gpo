@@ -28,12 +28,14 @@ struct Settings {
 };
 template <class T> using Result = std::expected<T, string>;
 using Status = Result<void>;
+struct RateLimit;
 struct Client {
     asio::io_context& io;
     const Settings& cfg;
     asio::ssl::context ssl{asio::ssl::context::tls_client};
     explicit Client(asio::io_context& loop, const Settings& settings);
-    Task<Status> download(string url, fs::path file, uint64_t limit, bool feed = false);
+    Task<Status> download(string url, fs::path file, uint64_t limit, bool feed = false,
+                          RateLimit* limit_info = nullptr);
     // Each callback consumes a view into a pipe buffer before the next read.
     Task<Status> run(fs::path cwd, Names args, std::function<void(string_view)> receive = {},
                      int timeout = 0);

@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "codec.hpp"
+#include "sync/archive_limits.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -22,6 +23,33 @@ template <class F> void rejected(F fn, const string& reason) {
         return;
     }
     check(false, reason);
+}
+
+void archive_limits() {
+    using syncer::Budget;
+    using syncer::RateLimit;
+    struct Headers {
+        Params values;
+        string operator[](const string& key) const { return param(values, key); }
+    };
+    RateLimit limit;
+    Budget gitlab, github;
+    check(gitlab.reserve(100), "first archive request");
+    limit.read(429, Headers{{{"Retry-After", "7200"}, {"RateLimit-Reset", "8000"}}});
+    check(gitlab.pause(limit, 105) && gitlab.reset == 8000, "respect later GitLab reset");
+    auto saved = read_json<Budget>(write_json(gitlab));
+    check(!saved.reserve(7999) && saved.reserve(8000), "persist and expire archive cooldown");
+    check(github.reserve(106), "other hosts still eligible");
+    limit.read(200, Headers{{{"RateLimit-Remaining", "0"}, {"RateLimit-Reset", "18000"}}});
+    check(saved.pause(limit, 8001) && !saved.reserve(17999), "stop before another HTTP 429");
+    limit.read(200, Headers{});
+    check(!github.pause(limit, 110), "missing headers do not imply exhausted quota");
+    limit.read(429, Headers{{{"Retry-After", "invalid"}}});
+    check(github.pause(limit, 150) && github.reset == 3750, "fallback cooldown without retry hint");
+    limit.read(429, Headers{{{"Retry-After", "8000"}}});
+    check(github.pause(limit, 150) && github.reset == 8150, "relative retry delay");
+    auto old = read_json<Budget>(R"({"reset":9999,"requests":39})");
+    check(old.reserve(10) && !old.reserve(11), "existing 40 request window survives upgrade");
 }
 
 void logging() {
@@ -309,6 +337,7 @@ void html() {
 } // namespace
 int main() {
     try {
+        archive_limits();
         logging();
         routes();
         seo();

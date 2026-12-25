@@ -249,3 +249,7 @@ Separated the Gentoo LLVM stage from application inputs. GitHub Actions now expo
 ### Expected sync HTTP failures
 
 The downloader returns Status and Result values for ordinary HTTP, redirect, DNS, proxy, TLS and timeout failures. Feed diagnostics retain the HTTP code. Verified a feed 404 without exception logging, TLS verification, connection and transfer timeouts, redirects and registry preservation against loopback servers. Both native tests and 35 HTTP tests passed. The full transport suite subsequently passed with the installed Mercurial and CVS clients and a checksum-verified Debian CVS 1.12.13 server under `./tmp`. The installed CVS 1.12.12 is client-only.
+
+### Archive API rate limiting
+
+Paced GitLab.com archive requests and recorded per-host cooldowns from numeric server retry and reset headers. Simulated exhausted quotas, HTTP 429 responses, cache restoration and host isolation in unit tests. Both native tests and the full loopback transport suite passed. No live project API quota was consumed for verification.
