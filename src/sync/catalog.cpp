@@ -264,8 +264,10 @@ string feed_error(string_view error) {
     if (error.starts_with("HTTP ") && error.size() >= 8 &&
         error.substr(5, 3).find_first_not_of("0123456789") == string_view::npos)
         return string(error.substr(0, 8));
-    for (auto message : {"HTTP download timed out", "Too many HTTP redirects", "Refused HTTPS downgrade",
-                         "Non-public feed address", "HTTP redirect without Location"})
+    for (auto message :
+         {"HTTP download timed out", "HTTP connection timed out", "Invalid HTTP redirect location",
+          "Too many HTTP redirects", "Refused HTTPS downgrade", "Non-public feed address",
+          "HTTP redirect without Location"})
         if (error == message)
             return message;
     if (error.contains("body limit"))
@@ -357,9 +359,11 @@ Task<void> feed_worker(Client& client, FeedQueue& queue, int worker) {
             continue;
         }
         try {
-            co_await client.download(feed.url, file, 4 * 1024 * 1024, true);
-            feed.ok = is_feed(read_file(file));
-            if (feed.ok == false)
+            auto result = co_await client.download(feed.url, file, 4 * 1024 * 1024, true);
+            feed.ok = result && is_feed(read_file(file));
+            if (!result)
+                feed.error = feed_error(result.error());
+            else if (feed.ok == false)
                 feed.error = "Response is not a valid RSS or Atom feed";
         } catch (const std::exception& e) {
             gpo::log_exception();

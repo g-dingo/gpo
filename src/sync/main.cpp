@@ -85,7 +85,7 @@ Settings options(int argc, char** argv) {
     return cfg;
 }
 
-Task<Registry> registry(Client& client) {
+Task<Result<Registry>> registry(Client& client) {
     const auto& cfg = client.cfg;
     if (!cfg.xml.empty() && !cfg.xml.starts_with("https://") && !cfg.xml.starts_with("http://"))
         co_return catalog(read_file(cfg.xml), cfg.custom);
@@ -98,7 +98,11 @@ Task<Registry> registry(Client& client) {
     string errors;
     for (const auto& url : urls) {
         try {
-            co_await client.download(url, path, 16 * 1024 * 1024);
+            auto result = co_await client.download(url, path, 16 * 1024 * 1024);
+            if (!result) {
+                errors += url + " " + result.error() + "\n";
+                continue;
+            }
         } catch (const std::exception& e) {
             gpo::log_exception();
             errors += url + " " + e.what() + "\n";
@@ -106,7 +110,7 @@ Task<Registry> registry(Client& client) {
         }
         co_return catalog(read_file(path), cfg.custom);
     }
-    throw runtime_error("Registry download failed\n" + errors);
+    co_return std::unexpected("Registry download failed\n" + errors);
 }
 
 bool valid_tree(const fs::path& path) {
@@ -406,7 +410,10 @@ Task<Status> synchronize(Client& client) {
     const auto& cfg = client.cfg;
     for (auto sub : {"repos", "managed", "identities", "work", "previous", "history"})
         fs::create_directories(cfg.state / sub);
-    auto data = co_await registry(client);
+    auto loaded = co_await registry(client);
+    if (!loaded)
+        co_return std::unexpected(loaded.error());
+    auto& data = *loaded;
     data.history = cfg.history;
     if (cfg.list) {
         for (const auto& [name, entry] : data.repos)

@@ -245,3 +245,7 @@ Checked result names against pkgcheck 0.10.50 and added account, security, Git a
 ### Persistent CI build caches
 
 Separated the Gentoo LLVM stage from application inputs. GitHub Actions now exports LLVM and runtime layers to separate BuildKit caches, loads the application under all six Compose tags and reuses the layers in sanitizer and lint checks. Verified workflow YAML, shell syntax, stage dependencies, Compose tags, settings and refresh behavior locally. Cold and warm builds on a GitHub runner remain unverified.
+
+### Expected sync HTTP failures
+
+The downloader returns Status and Result values for ordinary HTTP, redirect, DNS, proxy, TLS and timeout failures. Feed diagnostics retain the HTTP code. Verified a feed 404 without exception logging, TLS verification, connection and transfer timeouts, redirects and registry preservation against loopback servers. Both native tests and 35 HTTP tests passed. The full transport suite requires Mercurial and CVS, which were unavailable locally.

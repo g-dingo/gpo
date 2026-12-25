@@ -90,6 +90,11 @@ class Registry(http.server.SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/feed.atom")
             self.end_headers()
+        elif self.path in ("/bad-redirect", "/missing-location"):
+            self.send_response(302)
+            if self.path == "/bad-redirect":
+                self.send_header("Location", "https://[")
+            self.end_headers()
         elif self.path == "/too-big":
             self.send_response(200)
             self.send_header("Content-Length", str(4 * 1024 * 1024 + 1))
@@ -134,6 +139,7 @@ def connection_timeout_test(base):
                                  "--list", "--state", base / "tls-timeout", "--connect-timeout", "1",
                                  "--sync-timeout", "10"], capture_output=True, timeout=5, env=ENV)
     assert result.returncode and b"HTTP connection timed out" in result.stderr, result.stderr
+    assert b"Exception handled" not in result.stderr, result.stderr
 
 
 def process_timeout_test(base):
@@ -423,6 +429,7 @@ def test(base, services):
                                capture_output=True, env=env, timeout=15)
         assert (check.returncode == 0) == success, (url, check.stderr)
         assert check.returncode >= 0
+        assert b"Exception handled" not in check.stderr, check.stderr
         if url.endswith("/downgrade"):
             assert b"Refused HTTPS downgrade" in check.stderr
     # Custom definitions use the same validated transports as the XML.
@@ -467,6 +474,8 @@ def test(base, services):
     result = json.loads((state / "registry.json").read_text())
     assert result["selected"][0] == "gentoo"
     assert not result["history_errors"], result["history_errors"]
+    assert not any(b"feed_worker" in line and b"Exception handled" in line
+                   for line in logged.stderr.splitlines()), logged.stderr
     checked = result["repos"]["gentoo"]["feeds"]
     assert [f["ok"] for f in checked] == [True, True] + [False] * 6, checked
     assert "valid RSS or Atom" in checked[2]["error"]
@@ -512,10 +521,16 @@ def test(base, services):
     git_priority_test(base, sources)
     mirror_test(base, sources["gentoo"][1])
     refresh_test(base, state, sources)
-    # A redirect cycle must fail without overwriting the working registry.
-    failed = subprocess.run(["gpo-sync", "--xml", base_url + "/loop", "--list", "--state", state],
-                            env=ENV, capture_output=True, timeout=10)
-    assert failed.returncode and b"Too many HTTP redirects" in failed.stderr, failed.stderr
+    # Expected registry failures must preserve the published data and avoid exception logs.
+    before = (state / "registry.json").read_bytes()
+    for path, error in [("/loop", b"Too many HTTP redirects"), ("/gone", b"HTTP 404"),
+                        ("/bad-redirect", b"Invalid HTTP redirect location"),
+                        ("/missing-location", b"HTTP redirect without Location")]:
+        failed = subprocess.run(["gpo-sync", "--xml", base_url + path, "--list", "--state", state],
+                                env=ENV, capture_output=True, timeout=10)
+        assert failed.returncode == 1 and error in failed.stderr, failed.stderr
+        assert b"Exception handled" not in failed.stderr, failed.stderr
+        assert (state / "registry.json").read_bytes() == before
     print("Verified git://, HTTP Git, Mercurial, CVS, rsync, TLS, feeds, dates, worker ordering, URL probes and rewritten Git history.")
 
 

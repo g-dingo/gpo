@@ -141,7 +141,14 @@ Task<void> check_archives(Client& client, Registry& data, const std::set<string>
         ++budget.requests;
         status.next = now + 86400;
         try {
-            co_await client.download(key, temp, 1024 * 1024, true);
+            auto download = co_await client.download(key, temp, 1024 * 1024, true);
+            if (!download) {
+                const auto& message = download.error();
+                QUILL_LOG_WARNING(app_logger, "Archive status unavailable for {}: {}", key, message);
+                if (message.starts_with("HTTP 429") || message.starts_with("HTTP 403"))
+                    budget = {now + 3600, 40};
+                continue;
+            }
             auto result = read_json<Response>(read_file(temp));
             if (result.archived) {
                 status.archived = *result.archived;
@@ -150,9 +157,6 @@ Task<void> check_archives(Client& client, Registry& data, const std::set<string>
         } catch (const std::exception& e) {
             gpo::log_exception();
             QUILL_LOG_WARNING(app_logger, "Archive status unavailable for {}: {}", key, e.what());
-            string message = e.what();
-            if (message.contains("429") || message.contains("403"))
-                budget = {now + 3600, 40};
         }
     }
     for (const auto& [key, names] : projects)
