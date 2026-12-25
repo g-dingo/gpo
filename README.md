@@ -404,9 +404,23 @@ the worker retries that checkout once within its original timeout, disabling
 only that check. Issues reports the coverage gap under Manifests. Ordinary
 package Manifest checks remain active.
 
+The container follows [Gentoo CI's full scan options](https://github.com/gentoo/repo-mirror-ci/blob/b3645cfea5129cd31e445499d4fbc68a787ef61f/repo-mirror-ci.conf#L96-L102).
+It uses stable and development profiles, adds PerlCheck and requires the
+pkgcheck sandbox. All package versions remain in scope. If Landlock is
+unavailable, strict sandboxing fails the scan. Set `GPO_PKGCHECK_SANDBOX=auto`
+to use pkgcheck's best-effort sandbox on those hosts. For native runs, install
+`dev-perl/Gentoo-PerlMod-Version` and set `GPO_PKGCHECK_PERL=1` for PerlCheck.
 
-Each refresh runs the ordinary pkgcheck checks against each selected checkout,
-with one worker. Gentoo has a two-hour limit by default, configurable in
+Compose stores pkgcheck's own caches and complete offline findings in the
+`offline-qa` volume. Native runs can set `GPO_PKGCHECK_CACHE` to a writable
+directory. GPO reuses findings for up to seven days when the Git checkout,
+Gentoo and all declared masters are clean and unchanged. Gentoo provides
+the base domain, so a new Gentoo commit can invalidate every overlay.
+Changed QA code, options or pkgcheck and pkgcore versions invalidate saved
+findings too. Partial scans, non-Git trees and dirty checkouts are retried
+on the next refresh. Network QA keeps its separate schedule.
+
+Offline scans use one worker. Gentoo has a two-hour limit by default, configurable in
 seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other repositories have 30 minutes.
 The scan spools its temporary JSON on the output volume. A timeout and an
 external SIGKILL are reported separately in the logs and Issues.

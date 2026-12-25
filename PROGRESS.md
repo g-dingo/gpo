@@ -270,3 +270,13 @@ with pkgcheck 0.10.50 and verified a bounded retry preserves MissingManifest
 and reports skipped collision coverage. Both native fixture modes passed 35
 HTTP tests each. Eight QA tests, two C++ tests, Compose configuration and
 refresh ordering passed. Full VPS timing remains unmeasured.
+
+### Gentoo CI offline QA settings
+
+Adopted stable and development profiles, PerlCheck, strict sandboxing and
+persistent pkgcheck caches from repo-mirror-ci b3645cf. Complete findings
+can be reused for seven days on unchanged clean Git trees with unchanged
+masters. Kept single-worker JSON scans and the separate network pass.
+Verified nine QA tests, Compose and refresh checks, 35 native HTTP tests,
+and identical findings across two real fixture passes with pkgcheck 0.10.50
+and Gentoo::PerlMod::Version v0.8.1. Container build and VPS timing pending.

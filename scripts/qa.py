@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Append offline pkgcheck diagnostics to a staged scan report."""
+"""Run offline pkgcheck and publish diagnostics for the selected snapshot."""
 from functools import lru_cache
 import fcntl
+import hashlib
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -189,13 +191,22 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
         return
     command = ["pkgcheck", "scan", "--config", "false", "--repo", str(root),
                "-j1", "-t2", "-R", "JsonReporter", *extra]
+    checks = []
+    if not extra:
+        command.extend(["-p", "stable,dev"])
+        if os.environ.get("GPO_PKGCHECK_SANDBOX", "y") != "auto":
+            command.append("--sandbox=y")
+        if os.environ.get("GPO_PKGCHECK_PERL") == "1":
+            checks.append("+PerlCheck")
     # Retry only the known pkgcheck collision-check crash. Discard its partial
     # output before retrying so earlier findings are not appended twice.
     deadline = time.monotonic() + timeout
     reason = None
     with tempfile.TemporaryFile(dir=spool) as output, tempfile.TemporaryFile(dir=spool) as errors:
         while True:
-            with subprocess.Popen(command, env=env, stdout=output, stderr=errors, start_new_session=True) as process:
+            options = ["--checks=" + ",".join(checks)] if checks else []
+            with subprocess.Popen(command + options, env=env, stdout=output, stderr=errors,
+                                  start_new_session=True) as process:
                 try:
                     status = process.wait(max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
@@ -216,13 +227,12 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
                 elif not reason and status:
                     reason = f"exited with status {status}"
             errors.seek(0)
-            if status == 2 and not extra and time.monotonic() < deadline:
+            if status == 2 and not extra and "-ManifestCollisionCheck" not in checks and time.monotonic() < deadline:
                 trace = errors.read(65536)
                 if (b"ParseChksumError" in trace and b"FileNotFoundError" in trace
                         and b"/Manifest" in trace and b"in _conflicts" in trace):
                     reason = None
-                    extra = ("--checks=-ManifestCollisionCheck",)
-                    command.extend(extra)
+                    checks.append("-ManifestCollisionCheck")
                     print(f"{repo}: missing Manifest, retrying without ManifestCollisionCheck", file=sys.stderr)
                     yield failure(repo, "skipped ManifestCollisionCheck because a Manifest was missing",
                                   "qa-manifest")
@@ -245,6 +255,75 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
             yield failure(repo, reason)
 
 
+def revision(root, env):
+    """Only reuse findings for a complete, clean Git checkout."""
+    git = root / ".git"
+    if root.is_symlink() or git.is_symlink() or not git.is_dir():
+        return None
+
+    def query(*args):
+        return subprocess.check_output(
+            ["git", "--no-optional-locks", "-C", str(root), *args],
+            env=env, stderr=subprocess.DEVNULL, timeout=90, text=True)
+
+    try:
+        if query("status", "--porcelain", "--untracked-files=normal"):
+            return None
+        return query("rev-parse", "--verify", "HEAD").strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def checkout_revisions(root, selected, get_revision):
+    # The generated pkgcore domain always uses Gentoo, even for standalone trees.
+    pending = [root.name, "gentoo"]
+    revisions = {}
+    while pending:
+        name = pending.pop()
+        if name in revisions:
+            continue
+        if name not in selected or not re.fullmatch(r"[a-zA-Z0-9_+][a-zA-Z0-9_.+-]*", name):
+            return None
+        path = root.parent / name
+        commit = get_revision(path)
+        if not commit:
+            return None
+        revisions[name] = commit
+        try:
+            pending.extend(masters(path))
+        except OSError:
+            return None
+    return revisions
+
+
+def cached_scan(cache, key, root, env, timeout, output):
+    name = root.name
+    path = cache / (name + ".jsonl")
+    try:
+        # Even unchanged checkouts can develop time-dependent findings.
+        if 0 <= time.time() - path.stat().st_mtime < 7 * 86400:
+            with path.open("rb") as stream:
+                if json.loads(stream.readline()) == key:
+                    print(f"{name}: reusing offline pkgcheck findings", file=sys.stderr)
+                    yield from map(json.loads, stream)
+                    return
+    except FileNotFoundError:
+        pass
+
+    with tempfile.TemporaryDirectory(dir=cache) as work:
+        staged = Path(work) / "results"
+        complete = True
+        with staged.open("w", encoding="utf-8") as stream:
+            print(json.dumps(key), file=stream)
+            for issue in scan(root, name, env, timeout=timeout, spool=output):
+                if issue["action"] == "Partial":
+                    complete = False
+                print(json.dumps(issue, separators=(",", ":")), file=stream)
+                yield issue
+        if complete:
+            staged.replace(path)
+
+
 def offline(state, output):
     gentoo_timeout = int(os.environ.get("GPO_PKGCHECK_GENTOO_TIMEOUT", "7200"))
     if gentoo_timeout < 1:
@@ -252,6 +331,20 @@ def offline(state, output):
     registry = json.loads((state / "registry.json").read_bytes())
     with tempfile.TemporaryDirectory() as work:
         env = environment(Path(work), state / "repos/gentoo")
+
+        @lru_cache(maxsize=None)
+        def get_revision(path):
+            return revision(path, env)
+
+        cache = os.environ.get("GPO_PKGCHECK_CACHE")
+        selected = set(registry["selected"])
+        if cache:
+            cache = Path(cache)
+            cache.mkdir(parents=True, exist_ok=True)
+            env["XDG_CACHE_HOME"] = str(cache / "xdg")
+            settings = [hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                        version("pkgcheck"), version("pkgcore"), os.environ.get("GPO_PKGCHECK_PERL"),
+                        os.environ.get("GPO_PKGCHECK_SANDBOX", "y")]
         for pos, name in enumerate(registry["selected"], 1):
             print(f"{name}: offline pkgcheck ({pos}/{len(registry['selected'])})", file=sys.stderr)
             root = state / "repos" / name
@@ -260,7 +353,11 @@ def offline(state, output):
                 continue
             timeout = gentoo_timeout if name == "gentoo" else 1800
             # The container's /tmp is RAM-backed. Spool large JSON reports on the output volume.
-            yield from scan(root, name, env, timeout=timeout, spool=output)
+            revisions = checkout_revisions(root, selected, get_revision) if cache else None
+            if revisions:
+                yield from cached_scan(cache, [settings, revisions], root, env, timeout, output)
+            else:
+                yield from scan(root, name, env, timeout=timeout, spool=output)
 
 
 def background(state, output):

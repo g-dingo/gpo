@@ -101,11 +101,11 @@ RUN if [ "$GPO_CVS_SERVER" = 1 ]; then \
 RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     --mount=type=cache,target=/var/cache/binpkgs,sharing=locked \
     --mount=type=cache,target=/var/cache/distfiles,sharing=locked \
-    emerge --getbinpkg --jobs=2 --noreplace dev-vcs/git dev-vcs/mercurial dev-vcs/cvs net-misc/rsync dev-libs/openssl \
+    emerge --getbinpkg --jobs=2 --noreplace dev-perl/Gentoo-PerlMod-Version dev-vcs/git dev-vcs/mercurial dev-vcs/cvs net-misc/rsync dev-libs/openssl \
     && virtualenv /opt/qa && /opt/qa/bin/pip install --no-cache-dir 'pkgcheck[network]==0.10.50' \
     && rm -rf /usr/libexec/gcc /usr/include /usr/share/doc /usr/share/man /usr/share/info \
     && useradd --uid 10001 --create-home --shell /sbin/nologin gpo \
-    && install -d -o gpo -g gpo /state /output /logs /qa
+    && install -d -o gpo -g gpo /state /output /logs /qa /offline-qa
 RUN if [ "$GPO_CVS_SERVER" = 1 ]; then \
         cvs --help-commands 2>&1 | grep -Eq '^[[:space:]]*pserver[[:space:]]' || \
         { echo 'CI requires dev-vcs/cvs with USE=server for the loopback pserver test' >&2; exit 1; }; \
@@ -118,10 +118,11 @@ COPY --from=rust /src/target/release/gpo-scan /usr/local/bin/
 COPY --chmod=755 scripts/job.sh /usr/local/bin/gpo-job
 USER 10001:10001
 WORKDIR /home/gpo
-ENV HOME=/home/gpo
+ENV HOME=/home/gpo GPO_PKGCHECK_PERL=1
 RUN gpo-sync --jobs 0 2>&1 | grep -q "Expected a positive integer" \
     && gpo-scan --probe 2>&1 | grep -q "invalid argument: --probe" \
     && GPO_PORT=invalid gpo index 2>&1 | grep -q "Invalid GPO_PORT" \
+    && perl -MGentoo::PerlMod::Version -e 1 \
     && pkgcheck --version && git --version && hg --version && cvs --version && rsync --version
 ENV GPO_LOG_FILE=/logs/logs.txt
 EXPOSE 8080

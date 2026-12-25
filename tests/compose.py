@@ -66,6 +66,11 @@ echo '{"ok":true}'
     assert defaults["scan"]["environment"]["GPO_PKGCHECK_GENTOO_TIMEOUT"] == "7200"
     assert defaults["scan"]["network_mode"] == "none"
     worker = defaults["qa-offline"]
+    for job in (defaults["scan"], worker):
+        assert job["environment"]["GPO_PKGCHECK_SANDBOX"] == "y"
+        cache = job["environment"]["GPO_PKGCHECK_CACHE"]
+        assert any(v["target"] == cache and v["source"] == "offline-qa" and not v.get("read_only")
+                   for v in job["volumes"])
     assert worker["network_mode"] == "none"
     assert invoke(tmp, worker) == [*qa, "background"]
     assert invoke(tmp, worker, GPO_PKGCHECK="0") == []

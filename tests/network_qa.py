@@ -2,6 +2,7 @@
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -13,7 +14,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from qa import background, cause, environment, public, scan
+from qa import background, cause, environment, offline, public, scan
 from qa_network import DAY, published, update
 from qa_proxy import Proxy, destination, public_address
 
@@ -62,6 +63,44 @@ class Tests(unittest.TestCase):
                     conn.close()
             finally:
                 proxy.shutdown()
+
+    def test_offline_cache(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            cache = state / "cache"
+            names = ["gentoo", "guru", "child"]
+            (state / "registry.json").write_text(json.dumps({"selected": names}))
+            for name in names:
+                root = state / "repos" / name
+                root.mkdir(parents=True)
+                (root / "metadata").mkdir()
+                master = {"gentoo": "", "guru": "gentoo", "child": "guru"}[name]
+                (root / "metadata/layout.conf").write_text(f"masters = {master}\n")
+                subprocess.run(["git", "init", "-q", root], check=True)
+                subprocess.run(["git", "-C", root, "add", "."], check=True)
+                subprocess.run(["git", "-C", root, "-c", "user.name=test", "-c",
+                                "user.email=t@example.org", "commit", "-qm", "seed"], check=True)
+
+            with patch.dict(os.environ, GPO_PKGCHECK_CACHE=str(cache)), patch("qa.scan") as run:
+                run.return_value = [{"action": "Reported"}]
+                first = list(offline(state, state))
+                self.assertEqual(len(first), 3)
+                run.reset_mock()
+                self.assertEqual(list(offline(state, state)), first)
+                run.assert_not_called()
+                # Changing an intermediate master also invalidates its child.
+                (state / "repos/guru/change").touch()
+                list(offline(state, state))
+                self.assertEqual([call.args[1] for call in run.call_args_list], ["guru", "child"])
+                (state / "repos/guru/change").unlink()
+                subprocess.run(["git", "-C", state / "repos/gentoo", "-c", "user.name=test",
+                                "-c", "user.email=t@example.org", "commit", "--allow-empty",
+                                "-qm", "update"], check=True)
+                run.reset_mock()
+                run.return_value = [{"action": "Partial"}]
+                for _ in range(2):
+                    self.assertEqual(list(offline(state, state)), [{"action": "Partial"}] * 3)
+                self.assertEqual(run.call_count, 6)
 
     def test_background_publication(self):
         with tempfile.TemporaryDirectory() as work, patch("qa.os.nice"), patch("qa.offline") as run:
