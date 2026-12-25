@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Append offline pkgcheck diagnostics to a staged scan report."""
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -75,10 +76,10 @@ def findings(repo, node, path=()):
                        message=check + ": " + public(message), action="Reported", log="")
 
 
-def failure(repo):
-    return dict(repo=repo, kind="unavailable", cause="qa-scan", source="pkgcheck",
+def failure(repo, reason="did not finish", cause="qa-scan"):
+    return dict(repo=repo, kind="unavailable", cause=cause, source="pkgcheck",
                 severity="error", subject="Repository", atom="", action="Partial", log="",
-                message="pkgcheck did not finish. Some findings may be missing.")
+                message=f"pkgcheck {reason}. Some findings may be missing.")
 
 
 def environment(base, gentoo):
@@ -86,7 +87,7 @@ def environment(base, gentoo):
     for name in ("pkgcore", "profiles/default", "vdb"):
         (base / name).mkdir(parents=True)
     (base / "profiles/default/make.defaults").write_text('ARCH="amd64"\n')
-    (base / "pkgcore/pkgcore.conf").write_text(f"""[conf:gentoo]
+    (base / "base.conf").write_text(f"""[conf:gentoo]
 class = pkgcore.ebuild.repo_objs.RepoConfig
 location = {gentoo}
 config_name = gentoo
@@ -119,29 +120,110 @@ inherit-only = true
                 LANG="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
 
 
-def scan(root, repo, env, timeout=1800, extra=()):
+def masters(root):
+    layout = root / "metadata/layout.conf"
+    if layout.parent.is_symlink() or layout.is_symlink() or not layout.is_file():
+        return []
+    with layout.open(errors="replace") as stream:
+        for line in stream:
+            key, sep, value = line.partition("#")[0].partition("=")
+            if sep and key.strip() == "masters":
+                return value.split()
+    return []
+
+
+@lru_cache(maxsize=1)
+def selected_names(registry, modified):
+    # The registry also embeds news and GLSAs. Decode it once per published snapshot.
+    return frozenset(json.loads(registry.read_bytes())["selected"])
+
+
+def configure(root, env):
+    """Expose only this scan's selected master chain to pkgcore."""
+    base = Path(env["XDG_CONFIG_HOME"])
+    config = (base / "base.conf").read_text()
+    pending = masters(root)
+    seen = {"gentoo"}
+    selected = None
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        if selected is None:
+            registry = root.parent.parent / "registry.json"
+            selected = selected_names(registry, registry.stat().st_mtime_ns) if registry.is_file() else set()
+        if (not re.fullmatch(r"[a-zA-Z0-9_+][a-zA-Z0-9_.+-]*", name)
+                or name in {"profile", "vdb", "local", "ebuild-repo-common"}):
+            return "cannot register a master with an invalid or reserved name"
+        path = root.parent / name
+        if name not in selected or path.is_symlink() or not path.is_dir():
+            return f"requires missing master {name}. Include it in GPO_REPOS and sync again"
+        if path == root:
+            return f"found a cyclic master reference to {name}"
+        seen.add(name)
+        pending.extend(masters(path))
+        config += f"""
+[conf:{name}]
+class = pkgcore.ebuild.repo_objs.RepoConfig
+location = {path}
+config_name = {name}
+[{name}]
+class = pkgcore.ebuild.repository.tree
+repo_config = conf:{name}
+"""
+    (base / "pkgcore/pkgcore.conf").write_text(config)
+    return None
+
+
+def scan(root, repo, env, timeout=1800, extra=(), spool=None):
+    try:
+        problem = configure(root, env)
+    except OSError as error:
+        problem = f"cannot read master configuration ({error.strerror})"
+    if problem:
+        print(f"{repo}: pkgcheck {problem}", file=sys.stderr)
+        yield failure(repo, problem, "masters")
+        return
     command = ["pkgcheck", "scan", "--config", "false", "--repo", str(root),
                "-j1", "-t2", "-R", "JsonReporter", *extra]
     # Bound process lifetime including worker children. Keep raw stderr private.
-    with tempfile.TemporaryFile() as output:
+    reason = None
+    with tempfile.TemporaryFile(dir=spool) as output:
         with subprocess.Popen(command, env=env, stdout=output, start_new_session=True) as process:
             try:
                 status = process.wait(timeout)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+                reason = f"timed out after {timeout} seconds"
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 status = process.wait()
+            if not reason and status < 0:
+                try:
+                    signame = signal.Signals(-status).name
+                except ValueError:
+                    signame = f"signal {-status}"
+                reason = f"was terminated by {signame}"
+                if status == -signal.SIGKILL:
+                    reason += " before the timeout (check memory pressure)"
+            elif not reason and status:
+                reason = f"exited with status {status}"
         output.seek(0)
         for line in output:
             try:
                 yield from findings(repo, json.loads(line))
             except (ValueError, TypeError, AttributeError):
-                status = 1
-        if status:
-            print(f"{repo}: incomplete pkgcheck scan ({status})", file=sys.stderr)
-            yield failure(repo)
+                reason = reason or "produced invalid JSON"
+        if reason:
+            print(f"{repo}: incomplete pkgcheck scan ({reason})", file=sys.stderr)
+            yield failure(repo, reason)
 
 
 def main(state, output):
+    gentoo_timeout = int(os.environ.get("GPO_PKGCHECK_GENTOO_TIMEOUT", "7200"))
+    if gentoo_timeout < 1:
+        raise ValueError("GPO_PKGCHECK_GENTOO_TIMEOUT must be positive")
     registry = json.loads((state / "registry.json").read_bytes())
     path = output / "packages.issues.json"
     report = json.loads(path.read_bytes())
@@ -152,7 +234,9 @@ def main(state, output):
             if name in ("", ".", "..") or "/" in name or root.is_symlink() or not root.is_dir():
                 report["issues"].append(failure(name))
                 continue
-            report["issues"].extend(scan(root, name, env))
+            timeout = gentoo_timeout if name == "gentoo" else 1800
+            # The container's /tmp is RAM-backed. Spool large JSON reports on the output volume.
+            report["issues"].extend(scan(root, name, env, timeout=timeout, spool=output))
     if os.environ.get("GPO_PKGCHECK_NET") == "1":
         from qa_network import published
         report["issues"].extend(published(state, output, Path(os.environ.get("GPO_QA_CACHE", "/qa/network.json"))))

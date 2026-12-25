@@ -8,6 +8,8 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -60,6 +62,47 @@ class Tests(unittest.TestCase):
                     conn.close()
             finally:
                 proxy.shutdown()
+
+    def test_selected_masters(self):
+        with tempfile.TemporaryDirectory() as work:
+            state = Path(work)
+            selected = ["gentoo", "guru", "2xsaiko"]
+            for name in selected:
+                root = state / "repos" / name
+                template = "gentoo" if name == "gentoo" else "local-kit"
+                shutil.copytree(ROOT / "fixtures" / template, root)
+                (root / "profiles/repo_name").write_text(name + "\n")
+                for ebuild in root.glob("*/*/*.ebuild"):
+                    (ebuild.parent / "Manifest").touch()
+            (root / "metadata/layout.conf").write_text("masters = gentoo guru # test\n")
+            registry = state / "registry.json"
+            registry.write_text(json.dumps({"selected": selected}))
+            env = environment(state / "config", state / "repos/gentoo")
+            issues = list(scan(root, "2xsaiko", env))
+            self.assertTrue(any(i["kind"] == "qa" for i in issues), issues)
+            self.assertFalse(any(i["kind"] == "unavailable" for i in issues), issues)
+            # A checkout left over from an earlier selection must not be used.
+            registry.write_text(json.dumps({"selected": ["gentoo", "2xsaiko"]}))
+            missing, = scan(root, "2xsaiko", env)
+            self.assertEqual(missing["cause"], "masters")
+            self.assertIn("guru", missing["message"])
+
+    def test_scan_kill_diagnostics(self):
+        start = subprocess.Popen
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            env = environment(root / "config", root)
+            for program, timeout, message in [
+                ("import time; time.sleep(20)", 0.1, "timed out"),
+                ("import os; os.kill(os.getpid(), 9)", 10, "SIGKILL"),
+            ]:
+                def launch(command, **kwargs):
+                    return start([sys.executable, "-c", program], **kwargs)
+
+                with patch("qa.subprocess.Popen", launch):
+                    failure, = scan(root, "gentoo", env, timeout=timeout)
+                self.assertEqual(failure["cause"], "qa-scan")
+                self.assertIn(message, failure["message"])
 
     def test_versions_and_backoff(self):
         with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:

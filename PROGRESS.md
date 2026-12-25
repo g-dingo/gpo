@@ -253,3 +253,7 @@ The downloader returns Status and Result values for ordinary HTTP, redirect, DNS
 ### Archive API rate limiting
 
 Paced GitLab.com archive requests and recorded per-host cooldowns from numeric server retry and reset headers. Simulated exhausted quotas, HTTP 429 responses, cache restoration and host isolation in unit tests. Both native tests and the full loopback transport suite passed. No live project API quota was consumed for verification.
+
+### pkgcheck overlay masters and termination diagnostics
+
+Registered selected master chains for offline and network checks. Tested a 2xsaiko fixture with Gentoo and guru, and rejection of an unselected guru checkout. Gentoo's offline timeout defaults to 7200 seconds and large offline reports spool to the output volume. Timeout and external SIGKILL tests, six QA checks, Compose tests and 35 HTTP tests passed. The original -9 log cannot establish whether the old deadline or an external kill ended the live scan.

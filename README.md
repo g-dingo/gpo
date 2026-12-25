@@ -391,8 +391,13 @@ refreshes. Explicit --xml registries skip these public lookups.
 
 Compose enables `GPO_PKGCHECK=1` for the network-disabled scan container.
 Each refresh runs the ordinary pkgcheck checks against each selected checkout,
-including Gentoo, with one worker and a 30-minute timeout per repository.
-It uses the synced Gentoo tree as the master. The report retains all severities
+with one worker. Gentoo has a two-hour limit by default, configurable in
+seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other repositories have 30 minutes.
+The scan spools its temporary JSON on the output volume. A timeout and an
+external SIGKILL are reported separately in the logs and Issues.
+Both offline and network checks register the selected masters specified in
+`metadata/layout.conf`. Include required masters in `GPO_REPOS`, for example
+`GPO_REPOS="gentoo guru 2xsaiko"`. The report retains all severities
 and marks incomplete scans. Issue filters accept `source=pkgcheck`,
 `source=pkgcraft` and `source=internal`. Causes are counted per source.
 Selecting a cause sets both filters. For example, `source=pkgcheck&cause=qa-use`

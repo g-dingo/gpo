@@ -62,6 +62,7 @@ echo '{"ok":true}'
     assert invoke(tmp, defaults["sync"]) == [*base, "gentoo", "guru"]
     assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto", *qa]
     assert "GPO_REPOS" not in defaults["scan"]["environment"]
+    assert defaults["scan"]["environment"]["GPO_PKGCHECK_GENTOO_TIMEOUT"] == "7200"
     assert defaults["scan"]["network_mode"] == "none"
     net = defaults["qa-net"]
     assert set(net["networks"]) == {"checks"}
