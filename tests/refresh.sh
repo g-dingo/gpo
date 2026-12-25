@@ -17,6 +17,7 @@ compose run --rm --no-deps sync
 compose run --rm --no-deps scan
 compose run --rm --no-deps index
 compose restart web
+compose run --rm --no-deps qa-offline
 compose up -d --wait --no-deps qa-proxy
 compose run --rm --no-deps qa-net
 EOF

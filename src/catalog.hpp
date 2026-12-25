@@ -71,6 +71,7 @@ struct Issue {
     int64_t checked = 0;
 };
 struct Report {
+    string qa_pending;
     std::vector<Issue> issues;
     int indexed = 0, partial = 0, skipped = 0, dated = 0;
     Names empty_repos;

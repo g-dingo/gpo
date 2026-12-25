@@ -13,7 +13,7 @@ docker compose up --build -d
 docker compose logs -f sync scan index
 ```
 
-Open [Portage Index](http://127.0.0.1:8080/) after the first import. Check [service health](http://127.0.0.1:8080/healthz) or run `docker compose ps -a`. The three one-shot services `sync`, `scan` and `index` exit successfully. The `web` and `typesense` services keep running. Only the web port is published, on loopback by default.
+Open [Portage Index](http://127.0.0.1:8080/) after the first import. Check [service health](http://127.0.0.1:8080/healthz) or run `docker compose ps -a`. The startup jobs `sync`, `scan` and `index` exit successfully. The `web` and `typesense` services keep running. Offline QA runs separately after import. Follow it with `docker compose logs -f qa-offline`. Only the web port is published, on loopback by default.
 
 The first run makes full Git clones of Gentoo and GURU and builds a new Typesense collection. Allow extra time, bandwidth and disk space for the initial clones. Generated sync mirrors can require a second checkout to recover upstream dates. Later runs fetch changes and reuse local history.
 
@@ -167,7 +167,7 @@ Generating metadata can execute ebuild and eclass code. Enable it only for repos
 
 ## Manual and daily refresh
 
-Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. Network QA runs after publication and contributes findings to the next snapshot. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
+Keep the stack running and invoke `sh scripts/refresh.sh`. It synchronizes repositories, scans the checkouts, imports the new snapshot and restarts the web service to load the new registry and diagnostics. The script waits for offline QA after restarting web and holds the refresh lock throughout. Network QA then runs and contributes findings to the next snapshot. A failed stage stops the sequence. Use `.env` for persistent options or set them for a single invocation.
 
 ```sh
 GPO_REPOS=all GPO_GENERATE=0 GPO_RSYNC=1 sh scripts/refresh.sh
@@ -245,6 +245,7 @@ Set `GPO_SYNC_LOG_LEVEL=trace_l2` to trace subprocess pipe reads. Loggers such a
 |---|---|
 | `sync` | C++23 `gpo-sync` reads the registry, checks sync URLs and feeds, fetches trees and reads local history, and extracts USE descriptions, overlay news and Gentoo GLSAs |
 | `scan` | Rust `gpo-scan` uses pkgcraft 0.0.31, computes Gentoo version ordering and writes `packages.jsonl` and `packages.issues.json` |
+| `qa-offline` | Runs offline pkgcheck after import and publishes findings for the live snapshot |
 | `index` | C++23 imports into a new collection, checks every result and document count, then switches the `GPO_COLLECTION` alias. The job publishes `issues.json` after a successful import |
 | `web` | C++23, Boost.Asio, Beast and Corral handle connections, timeouts and shutdown. Glaze maps JSON to reflected structs and Quill records web requests |
 | `typesense` | Typesense 30.2 stores one document per repository and ebuild version on the internal network |
@@ -389,7 +390,21 @@ refreshes. Explicit --xml registries skip these public lookups.
 
 ### Offline package QA
 
-Compose enables `GPO_PKGCHECK=1` for the network-disabled scan container.
+Compose defaults to `GPO_PKGCHECK=1` and `GPO_PKGCHECK_BACKGROUND=1`.
+After import, `web` can start alongside the low-priority, network-disabled
+`qa-offline` worker. This shortens time to first search on a single CPU.
+The full QA pass still takes CPU time. Issues shows a pending notice until
+the worker publishes the complete batch. Reload Issues to see the findings.
+The web process accepts only results tagged for its own snapshot.
+If the worker is interrupted, rerun `docker compose run --rm --no-deps qa-offline`.
+Set `GPO_PKGCHECK_BACKGROUND=0` to wait for offline checks before import.
+
+If pkgcheck crashes in `ManifestCollisionCheck` on a missing Manifest,
+the worker retries that checkout once within its original timeout, disabling
+only that check. Issues reports the coverage gap under Manifests. Ordinary
+package Manifest checks remain active.
+
+
 Each refresh runs the ordinary pkgcheck checks against each selected checkout,
 with one worker. Gentoo has a two-hour limit by default, configurable in
 seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other repositories have 30 minutes.

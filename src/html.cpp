@@ -1006,6 +1006,8 @@ Reply issues(const Plan& p, const Registry& registry) {
                 add(value, caption);
         return bar + "</nav>";
     };
+    if (!report.qa_pending.empty())
+        s += "<p class=\"note\">Offline pkgcheck results are pending. Refresh this page later to see them.</p>";
     s += maintenance_filters(p) + facet("source", issue_sources, by_source, true) +
          facet("kind", types, by_type, true);
     for (const string group : {"internal", "pkgcheck", "pkgcraft"})

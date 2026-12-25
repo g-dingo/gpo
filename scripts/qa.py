@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Append offline pkgcheck diagnostics to a staged scan report."""
 from functools import lru_cache
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 
 
 # pkgcheck JsonReporter provides the result class, not its check module.
@@ -186,29 +189,51 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
         return
     command = ["pkgcheck", "scan", "--config", "false", "--repo", str(root),
                "-j1", "-t2", "-R", "JsonReporter", *extra]
-    # Bound process lifetime including worker children. Keep raw stderr private.
+    # Retry only the known pkgcheck collision-check crash. Discard its partial
+    # output before retrying so earlier findings are not appended twice.
+    deadline = time.monotonic() + timeout
     reason = None
-    with tempfile.TemporaryFile(dir=spool) as output:
-        with subprocess.Popen(command, env=env, stdout=output, start_new_session=True) as process:
-            try:
-                status = process.wait(timeout)
-            except subprocess.TimeoutExpired:
-                reason = f"timed out after {timeout} seconds"
+    with tempfile.TemporaryFile(dir=spool) as output, tempfile.TemporaryFile(dir=spool) as errors:
+        while True:
+            with subprocess.Popen(command, env=env, stdout=output, stderr=errors, start_new_session=True) as process:
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                status = process.wait()
-            if not reason and status < 0:
-                try:
-                    signame = signal.Signals(-status).name
-                except ValueError:
-                    signame = f"signal {-status}"
-                reason = f"was terminated by {signame}"
-                if status == -signal.SIGKILL:
-                    reason += " before the timeout (check memory pressure)"
-            elif not reason and status:
-                reason = f"exited with status {status}"
+                    status = process.wait(max(0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    reason = f"timed out after {timeout} seconds"
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    status = process.wait()
+                if not reason and status < 0:
+                    try:
+                        signame = signal.Signals(-status).name
+                    except ValueError:
+                        signame = f"signal {-status}"
+                    reason = f"was terminated by {signame}"
+                    if status == -signal.SIGKILL:
+                        reason += " before the timeout (check memory pressure)"
+                elif not reason and status:
+                    reason = f"exited with status {status}"
+            errors.seek(0)
+            if status == 2 and not extra and time.monotonic() < deadline:
+                trace = errors.read(65536)
+                if (b"ParseChksumError" in trace and b"FileNotFoundError" in trace
+                        and b"/Manifest" in trace and b"in _conflicts" in trace):
+                    reason = None
+                    extra = ("--checks=-ManifestCollisionCheck",)
+                    command.extend(extra)
+                    print(f"{repo}: missing Manifest, retrying without ManifestCollisionCheck", file=sys.stderr)
+                    yield failure(repo, "skipped ManifestCollisionCheck because a Manifest was missing",
+                                  "qa-manifest")
+                    for stream in (output, errors):
+                        stream.seek(0)
+                        stream.truncate()
+                    continue
+                errors.seek(0)
+            for line in errors:
+                sys.stderr.write(line.decode(errors="replace"))
+            break
         output.seek(0)
         for line in output:
             try:
@@ -220,23 +245,66 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
             yield failure(repo, reason)
 
 
-def main(state, output):
+def offline(state, output):
     gentoo_timeout = int(os.environ.get("GPO_PKGCHECK_GENTOO_TIMEOUT", "7200"))
     if gentoo_timeout < 1:
         raise ValueError("GPO_PKGCHECK_GENTOO_TIMEOUT must be positive")
     registry = json.loads((state / "registry.json").read_bytes())
-    path = output / "packages.issues.json"
-    report = json.loads(path.read_bytes())
     with tempfile.TemporaryDirectory() as work:
         env = environment(Path(work), state / "repos/gentoo")
-        for name in registry["selected"]:
+        for pos, name in enumerate(registry["selected"], 1):
+            print(f"{name}: offline pkgcheck ({pos}/{len(registry['selected'])})", file=sys.stderr)
             root = state / "repos" / name
             if name in ("", ".", "..") or "/" in name or root.is_symlink() or not root.is_dir():
-                report["issues"].append(failure(name))
+                yield failure(name)
                 continue
             timeout = gentoo_timeout if name == "gentoo" else 1800
             # The container's /tmp is RAM-backed. Spool large JSON reports on the output volume.
-            report["issues"].extend(scan(root, name, env, timeout=timeout, spool=output))
+            yield from scan(root, name, env, timeout=timeout, spool=output)
+
+
+def background(state, output):
+    # The published report, not a possibly newer staged scan, owns this token.
+    path = output / "issues.json"
+    target = output / "issues.json.pkgcheck"
+    registry = state / "registry.json"
+    with path.open("rb") as source:
+        fcntl.flock(source, fcntl.LOCK_EX)
+        token = json.load(source).get("qa_pending")
+        if not token or not os.path.samestat(os.fstat(source.fileno()), path.stat()):
+            return
+        if target.exists():
+            with target.open("rb") as previous:
+                if previous.readline(128) == token.encode() + b"\n":
+                    return
+        initial = registry.stat()
+        os.nice(10)
+        with tempfile.TemporaryDirectory(dir=output) as work:
+            staged = Path(work) / "results"
+            with staged.open("w", encoding="utf-8") as stream:
+                stream.write(token + "\n[")
+                for index, issue in enumerate(offline(state, output)):
+                    if index:
+                        stream.write(",")
+                    json.dump(issue, stream, separators=(",", ":"))
+                stream.write("]")
+            if (os.path.samestat(os.fstat(source.fileno()), path.stat())
+                    and os.path.samestat(initial, registry.stat())):
+                staged.replace(target)
+            else:
+                print("Discarding pkgcheck results for a superseded snapshot", file=sys.stderr)
+
+
+def main(state, output, mode="inline"):
+    if mode == "background":
+        background(state, output)
+        return
+    path = output / "packages.issues.json"
+    report = json.loads(path.read_bytes())
+    if mode == "prepare":
+        report["qa_pending"] = uuid.uuid4().hex
+    else:
+        report["issues"].extend(offline(state, output))
     if os.environ.get("GPO_PKGCHECK_NET") == "1":
         from qa_network import published
         report["issues"].extend(published(state, output, Path(os.environ.get("GPO_QA_CACHE", "/qa/network.json"))))
@@ -247,4 +315,4 @@ def main(state, output):
 
 
 if __name__ == "__main__":
-    main(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), *sys.argv[3:])

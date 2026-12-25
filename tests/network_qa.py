@@ -13,7 +13,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from qa import cause, environment, public, scan
+from qa import background, cause, environment, public, scan
 from qa_network import DAY, published, update
 from qa_proxy import Proxy, destination, public_address
 
@@ -62,6 +62,46 @@ class Tests(unittest.TestCase):
                     conn.close()
             finally:
                 proxy.shutdown()
+
+    def test_background_publication(self):
+        with tempfile.TemporaryDirectory() as work, patch("qa.os.nice"), patch("qa.offline") as run:
+            root = Path(work)
+            (root / "registry.json").write_text("{}")
+            report = root / "issues.json"
+            report.write_text('{"qa_pending":"first"}')
+            target = root / "issues.json.pkgcheck"
+            target.write_text("old\n[]")
+            run.return_value = [{"repo": "gentoo"}]
+            background(root, root)
+            background(root, root)
+            run.assert_called_once()
+            self.assertEqual(target.read_text(), 'first\n[{"repo":"gentoo"}]')
+
+            def supersede(*_):
+                staged = root / "issues.next"
+                staged.write_text('{"qa_pending":"third"}')
+                staged.replace(report)
+                return []
+
+            report.write_text('{"qa_pending":"second"}')
+            run.side_effect = supersede
+            background(root, root)
+            self.assertEqual(target.read_text(), 'first\n[{"repo":"gentoo"}]')
+
+    def test_missing_manifest(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "repos/gentoo"
+            shutil.copytree(ROOT / "fixtures/gentoo", root)
+            env = environment(Path(work) / "conf", root)
+            ebuild = root / "app-editors/quill/quill-1.9-r2.ebuild"
+            with ebuild.open("a") as stream:
+                stream.write('\nSRC_URI="https://example.org/quill.tar.gz"\n')
+            issues = list(scan(root, "gentoo", env))
+            self.assertFalse((ebuild.parent / "Manifest").exists())
+            self.assertEqual([i["cause"] for i in issues if i["action"] == "Partial"], ["qa-manifest"])
+            self.assertEqual(sum(i["message"].startswith("MissingManifest:") for i in issues), 1)
+            self.assertEqual(sum(i["message"].startswith("InvalidCopyright:") and
+                                 "quill" in i["subject"] for i in issues), 1)
 
     def test_selected_masters(self):
         with tempfile.TemporaryDirectory() as work:

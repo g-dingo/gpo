@@ -64,12 +64,28 @@ services:
       # Use the selected repositories in /state/registry.json, including custom ones.
       GPO_SCAN_JOBS: ${GPO_SCAN_JOBS:-4}
       GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
+      GPO_PKGCHECK_BACKGROUND: ${GPO_PKGCHECK_BACKGROUND:-1}
       GPO_PKGCHECK_GENTOO_TIMEOUT: ${GPO_PKGCHECK_GENTOO_TIMEOUT:-7200}
       GPO_PKGCHECK_NET: ${GPO_PKGCHECK_NET:-1}
       GPO_GENERATE: ${GPO_GENERATE:-auto}
       GPO_KEEP_GOING: ${GPO_KEEP_GOING:-auto}
     network_mode: none
     volumes: [repositories:/state:ro, snapshots:/output, qa:/qa:ro]
+    pids_limit: 256
+    tmpfs: [/tmp]
+
+  qa-offline:
+    <<: *app
+    depends_on:
+      index: {condition: service_completed_successfully}
+    command: ["gpo-job", "qa-offline"]
+    environment:
+      GPO_PKGCHECK: ${GPO_PKGCHECK:-1}
+      GPO_PKGCHECK_BACKGROUND: ${GPO_PKGCHECK_BACKGROUND:-1}
+      GPO_PKGCHECK_GENTOO_TIMEOUT: ${GPO_PKGCHECK_GENTOO_TIMEOUT:-7200}
+    network_mode: none
+    cpu_shares: 128
+    volumes: [repositories:/state:ro, snapshots:/output]
     pids_limit: 256
     tmpfs: [/tmp]
 

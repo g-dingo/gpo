@@ -59,11 +59,19 @@ echo '{"ok":true}'
             "--stall-timeout", "240", "--feed-timeout", "15", "--check-timeout", "15", "--keep-going"]
     scan = ["gpo-scan", "--state", "/state", "--output", "/output/packages.jsonl", "--jobs"]
     qa = ["gpo-qa", "/state", "/output"]
+    prepare = [*qa, "prepare"]
     assert invoke(tmp, defaults["sync"]) == [*base, "gentoo", "guru"]
-    assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto", *qa]
+    assert invoke(tmp, defaults["scan"]) == [*scan, "4", "--keep-going", "--generate-auto", *prepare]
     assert "GPO_REPOS" not in defaults["scan"]["environment"]
     assert defaults["scan"]["environment"]["GPO_PKGCHECK_GENTOO_TIMEOUT"] == "7200"
     assert defaults["scan"]["network_mode"] == "none"
+    worker = defaults["qa-offline"]
+    assert worker["network_mode"] == "none"
+    assert invoke(tmp, worker) == [*qa, "background"]
+    assert invoke(tmp, worker, GPO_PKGCHECK="0") == []
+    assert invoke(tmp, worker, GPO_PKGCHECK_BACKGROUND="0") == []
+    for service in ("web", "index"):
+        assert "qa-offline" not in defaults[service]["depends_on"]
     net = defaults["qa-net"]
     assert set(net["networks"]) == {"checks"}
     assert "TYPESENSE_API_KEY" not in net["environment"]
@@ -104,9 +112,9 @@ TYPESENSE_API_KEY=fixture-key
         "--custom-overlays", mount["target"], "--sync-timeout", "51", "--connect-timeout", "52",
         "--stall-timeout", "53", "--feed-timeout", "54", "--check-timeout", "55",
         "--rsync", "--no-history", "gentoo", "guru", "test-kit"]
-    assert invoke(tmp, config["scan"]) == [*scan, "3", "--strict", "--generate", *qa]
+    assert invoke(tmp, config["scan"]) == [*scan, "3", "--strict", "--generate", *prepare]
     assert invoke(tmp, config["scan"], GPO_KEEP_GOING="1",
-                  GPO_GENERATE="0") == [*scan, "3", "--keep-going", *qa]
+                  GPO_GENERATE="0") == [*scan, "3", "--keep-going", *prepare]
     for job in ("sync", "scan"):
         invoke(tmp, config[job], invalid="GPO_KEEP_GOING", GPO_KEEP_GOING="typo")
     for key, value in [("GPO_REPOS", "gentoo --list"), ("GPO_REPOS", "*,"),

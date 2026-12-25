@@ -261,3 +261,12 @@ Registered selected master chains for offline and network checks. Tested a 2xsai
 ### CVS server support in CI
 
 Enabled the Gentoo CVS server USE flag only for CI and added a build-time pserver capability check. Verified the probe against client-only and server-capable binaries, Compose settings and the complete local transport suite with a client/server CVS binary. The Gentoo image build awaits CI.
+
+### Offline pkgcheck after publication
+
+Compose now starts low-priority offline QA after import. Issues accepts the
+current snapshot's findings on refresh. Reproduced the missing Manifest crash
+with pkgcheck 0.10.50 and verified a bounded retry preserves MissingManifest
+and reports skipped collision coverage. Both native fixture modes passed 35
+HTTP tests each. Eight QA tests, two C++ tests, Compose configuration and
+refresh ordering passed. Full VPS timing remains unmeasured.

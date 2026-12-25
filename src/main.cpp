@@ -301,6 +301,22 @@ static Reply suggestions(const Plan& p, const Registry& registry) {
     return {200, write_json(names), "application/json; charset=utf-8"};
 }
 
+// Offline QA publishes an atomic sidecar after the index is already live.
+// Only consume results for this web process's snapshot, and only once.
+static void include_pkgcheck(Registry& registry) {
+    if (!registry.report || registry.report->qa_pending.empty())
+        return;
+    auto& report = *registry.report;
+    std::ifstream input(env("GPO_ISSUES", "output/issues.json") + ".pkgcheck");
+    string token;
+    if (!std::getline(input, token) || token != report.qa_pending)
+        return;
+    auto results = read_snapshot<std::vector<Issue>>(input);
+    report.issues.insert(report.issues.end(), std::make_move_iterator(results.begin()),
+                         std::make_move_iterator(results.end()));
+    report.qa_pending.clear();
+}
+
 Task<Reply> Backend::handle(string target, bool live) {
     bool api = target.starts_with("/api/") || target == "/healthz";
     try {
@@ -315,6 +331,8 @@ Task<Reply> Backend::handle(string target, bool live) {
         if (!request)
             co_return error_page(request.error().status, request.error().what(), api, last_indexed_at);
         auto& p = *request;
+        if (p.path == "/issues")
+            include_pkgcheck(registry);
         if (p.path == "/api/filters")
             co_return suggestions(p, registry);
         if (auto result = validate_names(p, registry); !result)
