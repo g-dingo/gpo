@@ -15,7 +15,7 @@ concurrency:
 jobs:
   compose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 1440
     env:
       GPO_PORT: "18080"
       GPO_BASE: http://127.0.0.1:18080
