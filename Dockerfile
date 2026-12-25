@@ -92,6 +92,12 @@ RUN export BINDGEN_EXTRA_CLANG_ARGS="-isystem $(gcc -print-file-name=include)" \
     && cargo build --locked --release && cargo test --locked --release
 
 FROM hardened AS runtime
+# The loopback transport suite serves its own CVS repository.
+ARG GPO_CVS_SERVER=0
+RUN if [ "$GPO_CVS_SERVER" = 1 ]; then \
+        mkdir -p /etc/portage/package.use && \
+        echo 'dev-vcs/cvs server' > /etc/portage/package.use/gpo-cvs; \
+    fi
 RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     --mount=type=cache,target=/var/cache/binpkgs,sharing=locked \
     --mount=type=cache,target=/var/cache/distfiles,sharing=locked \
@@ -100,6 +106,10 @@ RUN --mount=from=tree,source=/var/db/repos/gentoo,target=/var/db/repos/gentoo \
     && rm -rf /usr/libexec/gcc /usr/include /usr/share/doc /usr/share/man /usr/share/info \
     && useradd --uid 10001 --create-home --shell /sbin/nologin gpo \
     && install -d -o gpo -g gpo /state /output /logs /qa
+RUN if [ "$GPO_CVS_SERVER" = 1 ]; then \
+        cvs --help-commands 2>&1 | grep -Eq '^[[:space:]]*pserver[[:space:]]' || \
+        { echo 'CI requires dev-vcs/cvs with USE=server for the loopback pserver test' >&2; exit 1; }; \
+    fi
 ENV PATH="/opt/qa/bin:${PATH}"
 COPY --chmod=755 scripts/qa.py scripts/qa_network.py scripts/qa_proxy.py /usr/local/bin/
 RUN ln -s qa.py /usr/local/bin/gpo-qa

@@ -257,3 +257,7 @@ Paced GitLab.com archive requests and recorded per-host cooldowns from numeric s
 ### pkgcheck overlay masters and termination diagnostics
 
 Registered selected master chains for offline and network checks. Tested a 2xsaiko fixture with Gentoo and guru, and rejection of an unselected guru checkout. Gentoo's offline timeout defaults to 7200 seconds and large offline reports spool to the output volume. Timeout and external SIGKILL tests, six QA checks, Compose tests and 35 HTTP tests passed. The original -9 log cannot establish whether the old deadline or an external kill ended the live scan.
+
+### CVS server support in CI
+
+Enabled the Gentoo CVS server USE flag only for CI and added a build-time pserver capability check. Verified the probe against client-only and server-capable binaries, Compose settings and the complete local transport suite with a client/server CVS binary. The Gentoo image build awaits CI.

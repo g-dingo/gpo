@@ -56,6 +56,7 @@ jobs:
           load: true
           tags: ${{ steps.image.outputs.tags }}
           build-args: |
+            GPO_CVS_SERVER=1
             GPO_REVISION=${{ steps.image.outputs.revision }}
             GPO_REVISION_DATE=${{ steps.image.outputs.date }}
           cache-from: type=gha,scope=gpo-runtime
