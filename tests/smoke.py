@@ -333,6 +333,15 @@ class IndexTests(unittest.TestCase):
             self.assertIn("MaintainerWithoutProxy", fetch("/issues?source=pkgcheck&cause=qa-maintainers")[0])
             self.assertNotIn("nonexistent package: dev-libs/ink", qa)
             self.assertIn("pkgcheck · error", qa)
+            self.assertIn('MaintainerWithoutProxy <span class="severity">warning</span>', qa)
+            self.assertIn('cause=InvalidCopyright&amp;source=pkgcheck', qa)
+            self.assertNotIn('cause=qa-style', qa)
+            exact = fetch("/issues?source=pkgcheck&cause=InvalidCopyright")[0]
+            self.assertIn("InvalidCopyright:", exact)
+            self.assertNotIn("InvalidLicenseHeader:", exact)
+            hidden = fetch("/issues?source=pkgcheck&exclude_cause=InvalidCopyright")[0]
+            self.assertNotIn("InvalidCopyright:", hidden)
+            self.assertIn("InvalidLicenseHeader:", hidden)
             self.assertNotIn("Non-public feed address", qa)
         issues, _ = fetch("/issues?source=pkgcraft")
         self.assertIn("wrong-name.ebuild", issues)
@@ -348,7 +357,7 @@ class IndexTests(unittest.TestCase):
             self.assertIn('class="tile nf-editor" aria-hidden="true"', page)
             policy = headers["Content-Security-Policy"]
             self.assertIn("font-src 'self'", [rule.strip() for rule in policy.split(";")])
-        css = fetch("/style.css?v=5")[0]
+        css = fetch("/style.css?v=6")[0]
         for path in ("/icons.woff2?v=3", "/color.woff2"):
             self.assertIn(f'url("{path}")', css)
             with urlopen(BASE + path, timeout=15) as response:
@@ -375,6 +384,10 @@ class IndexTests(unittest.TestCase):
             return page.split('<aside>', 1)[1].split("</aside>", 1)[0]
 
         feeds = sidebar("cause=feed")
+        self.assertIn('id="name-repo"', feeds)
+        self.assertIn('name="repo" placeholder="overlay"', feeds)
+        self.assertIn('name="exclude_repo" placeholder="overlay"', feeds)
+        self.assertIn('value="Apply filters"', feeds)
         self.assertIn("gentoo</span><small>1", feeds)
         self.assertIn('href="/issues?cause=feed&amp;repo=gentoo"', feeds)
         self.assertIn('href="/issues?cause=feed&amp;exclude_repo=gentoo"', feeds)

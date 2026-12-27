@@ -93,6 +93,7 @@ bool selected(const Query&, const string& key, const string& value);
 bool matches(const Query&, const string& key, const string& value);
 string encode(string_view);
 string package_sort(const Query& args);
+bool pkgcheck_result(string_view);
 bool valid_atom(const string&);
 string category_path(const string&);
 string public_origin(const string&);

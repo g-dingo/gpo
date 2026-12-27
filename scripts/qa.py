@@ -180,7 +180,7 @@ repo_config = conf:{name}
     return None
 
 
-def scan(root, repo, env, timeout=1800, extra=(), spool=None):
+def scan(root, repo, env, timeout=None, extra=(), spool=None):
     try:
         problem = configure(root, env)
     except OSError as error:
@@ -200,7 +200,7 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
             checks.append("+PerlCheck")
     # Retry only the known pkgcheck collision-check crash. Discard its partial
     # output before retrying so earlier findings are not appended twice.
-    deadline = time.monotonic() + timeout
+    deadline = None if timeout is None else time.monotonic() + timeout
     reason = None
     with tempfile.TemporaryFile(dir=spool) as output, tempfile.TemporaryFile(dir=spool) as errors:
         while True:
@@ -208,7 +208,7 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
             with subprocess.Popen(command + options, env=env, stdout=output, stderr=errors,
                                   start_new_session=True) as process:
                 try:
-                    status = process.wait(max(0, deadline - time.monotonic()))
+                    status = process.wait(None if deadline is None else max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
                     reason = f"timed out after {timeout} seconds"
                     try:
@@ -227,7 +227,8 @@ def scan(root, repo, env, timeout=1800, extra=(), spool=None):
                 elif not reason and status:
                     reason = f"exited with status {status}"
             errors.seek(0)
-            if status == 2 and not extra and "-ManifestCollisionCheck" not in checks and time.monotonic() < deadline:
+            if (status == 2 and not extra and "-ManifestCollisionCheck" not in checks
+                    and (deadline is None or time.monotonic() < deadline)):
                 trace = errors.read(65536)
                 if (b"ParseChksumError" in trace and b"FileNotFoundError" in trace
                         and b"/Manifest" in trace and b"in _conflicts" in trace):
@@ -351,7 +352,7 @@ def offline(state, output):
             if name in ("", ".", "..") or "/" in name or root.is_symlink() or not root.is_dir():
                 yield failure(name)
                 continue
-            timeout = gentoo_timeout if name == "gentoo" else 1800
+            timeout = gentoo_timeout if name == "gentoo" else None
             # The container's /tmp is RAM-backed. Spool large JSON reports on the output volume.
             revisions = checkout_revisions(root, selected, get_revision) if cache else None
             if revisions:

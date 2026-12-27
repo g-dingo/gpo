@@ -464,7 +464,7 @@ findings too. Partial scans, non-Git trees and dirty checkouts are retried
 on the next refresh. Network QA keeps its separate schedule.
 
 Offline scans use one worker. Gentoo has a two-hour limit by default, configurable in
-seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other repositories have 30 minutes.
+seconds with `GPO_PKGCHECK_GENTOO_TIMEOUT`. Other overlays have no offline scan timeout. Network checks retain their separate time limits.
 The scan spools its temporary JSON on the output volume. A timeout and an
 external SIGKILL are reported separately in the logs and Issues.
 Both offline and network checks register the selected masters specified in
@@ -472,8 +472,11 @@ Both offline and network checks register the selected masters specified in
 `GPO_REPOS="gentoo guru 2xsaiko"`. The report retains all severities
 and marks incomplete scans. Issue filters accept `source=pkgcheck`,
 `source=pkgcraft` and `source=internal`. Causes are counted per source.
-Selecting a cause sets both filters. For example, `source=pkgcheck&cause=qa-use`
-shows USE flag findings from pkgcheck. Cause exclusions apply across selected sources.
+The Issues sidebar accepts comma-separated overlay names for inclusion or exclusion.
+Selecting a pkgcheck result sets both filters, for example
+`source=pkgcheck&cause=RedundantVersion`. Each result shows its reported
+severity and count. Use `exclude_cause=UnstableOnly` to hide one result.
+Older grouped cause URLs remain usable.
 Publication still follows a successful
 index update. No commit checks run.
 

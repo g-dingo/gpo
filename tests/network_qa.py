@@ -85,6 +85,11 @@ class Tests(unittest.TestCase):
                 run.return_value = [{"action": "Reported"}]
                 first = list(offline(state, state))
                 self.assertEqual(len(first), 3)
+                for call in run.call_args_list:
+                    if call.args[1] == "gentoo":
+                        self.assertGreater(call.kwargs["timeout"], 0)
+                    else:
+                        self.assertIsNone(call.kwargs["timeout"])
                 run.reset_mock()
                 self.assertEqual(list(offline(state, state)), first)
                 run.assert_not_called()

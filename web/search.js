@@ -243,6 +243,13 @@
     const value = field.value;
     const prefix = value.slice(0, value.lastIndexOf(",") + 1);
     const q = value.slice(prefix.length).trimStart();
+    // Failed overlays can have issues without any indexed packages.
+    if (form.getAttribute("action") === "/issues" && field.closest("#facet-repo")) {
+      const names = Array.from(results.querySelectorAll("#facet-repo .value[title]"), node => node.title);
+      const matches = names.filter(name => name.includes(q)).slice(0, 12);
+      list.replaceChildren(...matches.map(name => new Option(prefix + name, prefix + name)));
+      return;
+    }
     const params = new URLSearchParams({field: field.name.replace(/^exclude_/, ""), q});
     suggestionTimer = setTimeout(async () => {
       suggesting = new AbortController();

@@ -192,6 +192,11 @@ bool valid_atom(const string& s) {
     return cut != string::npos && component(s.substr(0, cut)) && component(s.substr(cut + 1));
 }
 
+bool pkgcheck_result(string_view name) {
+    return !name.empty() && name.size() <= 150 && std::isupper(static_cast<unsigned char>(name.front())) &&
+           std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_'; });
+}
+
 static bool valid_filter(const string& key, const string& value) {
     if (key == "dep")
         return valid_atom(value);
@@ -202,7 +207,7 @@ static bool valid_filter(const string& key, const string& value) {
     if (key == "maintenance")
         return value == "archived" || value == "unmaintained";
     if (key == "cause")
-        return issue_causes.contains(value);
+        return issue_causes.contains(value) || pkgcheck_result(value);
     if (key == "kind")
         return value == "invalid" || value == "unavailable" || value == "compatibility" || value == "qa";
     if (key == "source")
@@ -443,7 +448,7 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
             auto k = param(p.args, "kind");
             if (!k.empty() && !valid_filter("kind", k))
                 return std::unexpected(ClientError(400, "Invalid issue type."));
-            if (p.args.contains("cause") && !issue_causes.contains(param(p.args, "cause")))
+            if (p.args.contains("cause") && !valid_filter("cause", param(p.args, "cause")))
                 return std::unexpected(ClientError(400, "Invalid issue cause."));
             if (p.args.contains("outcome") && !issue_outcomes.contains(param(p.args, "outcome")))
                 return std::unexpected(ClientError(400, "Invalid issue outcome."));

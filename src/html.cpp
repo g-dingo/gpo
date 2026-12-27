@@ -177,7 +177,7 @@ string layout(const string& active, const string& title, const string& content, 
     }
     return R"(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>)" +
            escape(title) + R"( · Portage Index</title>)" + metadata +
-           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=5"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
+           R"(<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=6"><script defer src="/search.js"></script></head><body><a class="skip" href="#main">Skip to content</a><header><div class="wrap mast"><a class="brand" href="/">)" +
            logo + "Portage<span>Index</span></a><nav aria-label=\"Main\">" + nav + "</nav>" +
            R"(</div></header><main id="main">)" + content +
            R"(</main><footer><div class="wrap foot"><div><span>Unofficial Gentoo Portage indexer</span><a href="/about")" +
@@ -897,7 +897,10 @@ string overlay_sidebar(const Plan& p, const std::map<string, int>& counts) {
                    escape(name) + "\">" + escape(name) + "</span><small>" + count(total) + "</small></a>" +
                    omit_link(p, "repo", name) + "</div>";
     }
-    return panel + more_choices("repo", more) + "</details></div></aside>";
+    panel += more_choices("repo", more);
+    if (p.path == "/issues")
+        panel += exact_names("repo") + R"(<input type="submit" class="submit apply" value="Apply filters">)";
+    return panel + "</details></div></aside>";
 }
 
 Reply issues(const Plan& p, const Registry& registry) {
@@ -916,6 +919,7 @@ Reply issues(const Plan& p, const Registry& registry) {
                        {"compatibility", "Compatibility"}};
     std::map<string, int> by_type, by_outcome, by_source, by_overlay;
     std::map<string, std::map<string, int>> by_cause;
+    Params pkgcheck_labels;
     auto cause_link = [&](const string& origin, const string& value) {
         auto args = p.args;
         args.erase("page");
@@ -932,21 +936,30 @@ Reply issues(const Plan& p, const Registry& registry) {
     for (const auto& issue : report.issues) {
         const auto& origin = issue.repo;
         const auto& type = issue.kind;
-        const string reason = issue_causes.contains(issue.cause) ? issue.cause : "other";
+        // Old snapshots and network caches also use "ResultName: diagnostic".
+        // Retain broad cause values for existing bookmarks and scan failures.
+        const string bucket = issue_causes.contains(issue.cause) ? issue.cause : "other";
+        string reason = bucket;
+        if (issue.source == "pkgcheck" && type == "qa") {
+            const auto colon = issue.message.find(": ");
+            if (colon != string::npos && pkgcheck_result(string_view(issue.message).substr(0, colon)))
+                reason = issue.message.substr(0, colon);
+        }
         if (!maintenance_matches(p, registry, origin) || selected(p.args, "exclude_repo", origin) ||
             selected(p.args, "exclude_source", issue.source) || selected(p.args, "exclude_kind", type) ||
-            selected(p.args, "exclude_cause", reason))
+            selected(p.args, "exclude_cause", reason) || selected(p.args, "exclude_cause", bucket))
             continue;
         if (!q.empty() &&
             !lower(origin + " " + issue.source + " " + issue.severity + " " + issue.subject + " " +
-                   issue.message + " " + issue.action + " " + issue_causes.at(reason) + " " + issue.log)
+                   issue.message + " " + issue.action + " " + issue_causes.at(bucket) + " " + issue.log)
                  .contains(q))
             continue;
         const auto action = std::ranges::find_if(
             issue_outcomes, [&](const auto& field) { return field.second == issue.action; });
         const string result = action == issue_outcomes.end() ? "other" : action->first;
-        const bool type_ok = kind.empty() || type == kind, cause_ok = cause.empty() || reason == cause,
-                   outcome_ok = outcome.empty() || result == outcome;
+        const bool type_ok = kind.empty() || type == kind;
+        const bool cause_ok = cause.empty() || reason == cause || bucket == cause;
+        const bool outcome_ok = outcome.empty() || result == outcome;
         if (type_ok && cause_ok && outcome_ok && (source.empty() || source == issue.source))
             ++by_overlay[origin];
         if (p.args.contains("repo") && !selected(p.args, "repo", origin))
@@ -965,6 +978,12 @@ Reply issues(const Plan& p, const Registry& registry) {
         if (type_ok && outcome_ok) {
             ++by_cause[issue.source][""];
             ++by_cause[issue.source][reason];
+            if (issue.source == "pkgcheck" && !pkgcheck_labels.contains(reason)) {
+                string caption = escape(param(issue_causes, reason, reason));
+                if (!issue.severity.empty())
+                    caption += " <span class=\"severity\">" + escape(issue.severity) + "</span>";
+                pkgcheck_labels.emplace(reason, std::move(caption));
+            }
         }
         if (type_ok && cause_ok) {
             ++by_outcome[""];
@@ -993,8 +1012,8 @@ Reply issues(const Plan& p, const Registry& registry) {
             entries += "<details class=\"diagnostic\"><summary>Error log " + icon("down") +
                        "</summary><pre>" + escape(log) + "</pre></details>";
         entries += "</div><div class=\"outcome\"><span class=\"version " + escape(type) + "\">" + label +
-                   "</span><a href=\"" + cause_link(issue.source, reason) + "\">" + issue_causes.at(reason) +
-                   "</a><small>" + escape(issue.action) + "</small></div></article>";
+                   "</span><a href=\"" + cause_link(issue.source, reason) + "\">" +
+                   escape(param(issue_causes, reason, reason)) + "</a><small>" + escape(issue.action) + "</small></div></article>";
     }
     s = overlay_sidebar(p, by_overlay) + "<section class=\"catalog\">";
     s += "<div class=\"line issue-totals\"><h2>Issues<span class=\"counter\">" + count(total) +
@@ -1027,7 +1046,8 @@ Reply issues(const Plan& p, const Registry& registry) {
          facet("kind", types, by_type, true);
     for (const string group : {"internal", "pkgcheck", "pkgcraft"})
         if (by_cause.contains(group) || group == source)
-            s += facet("cause", issue_causes, by_cause[group], true, group);
+            s += facet("cause", group == "pkgcheck" ? pkgcheck_labels : issue_causes, by_cause[group],
+                       true, group);
     s += facet("outcome", issue_outcomes, by_outcome, false) + chips(p) + "<div class=\"panel\">";
     if (entries.empty())
         entries = "<div class=\"empty\">No matching issues.</div>";

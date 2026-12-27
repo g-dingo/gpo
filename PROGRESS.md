@@ -305,3 +305,12 @@ both Git object formats, two bundle modes and seven compression settings.
 On the 85,331-object stefantalpalaru sample, single-thread plzip -9 produced
 19,692,093 bytes from the regular bundle and 8,112,429 after repacking with
 Git compression disabled. A full production run remains unmeasured.
+
+### Issues filters and offline QA deadlines
+
+The Issues overlay sidebar accepts exact names and comma-separated exclusions.
+Suggestions include failed checkouts. pkgcheck filters use individual result
+names and reported severities from the existing diagnostics. Old grouped URLs
+still resolve. Removed the 1,800-second deadline for non-Gentoo offline scans.
+Gentoo and network limits remain separate. Both C++ tests, nine QA tests,
+36 HTTP tests and fixture DOM checks passed. No full GURU run.

@@ -459,8 +459,11 @@ footer{border-top:1px solid var(--line);margin-top:50px;color:var(--muted);backg
 .link-checks [role=img]{font-size:12px;margin-left:2px}
 .source-error{color:#ffb4bc}
 .filter-group{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.filter-group[aria-label="pkgcheck causes"]{max-height:15rem;overflow:auto;align-content:flex-start;padding:3px}
+.filter-group .filter-link{max-width:100%}
+.filter-group .severity{font-size:11px;padding:1px 5px;border-radius:4px;background:#7563b51a}
 .filter-group b{font-size:13px;font-weight:600;min-width:76px;color:#535876}
-.filter-group .chip{font-size:12px;padding:6px 9px}
+.filter-group .chip{min-width:0;font-size:12px;padding:6px 9px}
 .filter-group .minus{width:19px;height:19px}
 .issue .outcome{gap:4px;font-size:13px;max-width:35%;text-align:right}
 .issue-totals{flex-wrap:wrap}
