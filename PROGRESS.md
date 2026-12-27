@@ -314,3 +314,9 @@ names and reported severities from the existing diagnostics. Old grouped URLs
 still resolve. Removed the 1,800-second deadline for non-Gentoo offline scans.
 Gentoo and network limits remain separate. Both C++ tests, nine QA tests,
 36 HTTP tests and fixture DOM checks passed. No full GURU run.
+
+### Issues severity filter
+
+Added severity counts, selection and exclusions for reported levels. Verified
+combinations with overlays and exact pkgcheck causes, including empty results.
+Two C++ tests, nine QA tests, 36 HTTP tests and fixture DOM checks passed.

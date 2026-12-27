@@ -194,7 +194,8 @@ bool filter_visible(const Plan& p, const string& key) {
     if (p.directory.empty())
         return key == "arch" || key == "flag" || key == "dep" || key == "category" || key == "repo";
     if (p.directory == "issues")
-        return key == "source" || key == "repo" || key == "kind" || key == "cause" || key == "outcome";
+        return key == "source" || key == "repo" || key == "kind" || key == "cause" ||
+               key == "severity" || key == "outcome";
     if (p.directory == "news")
         return key == "repo";
     return p.directory == "repo" && (key == "source" || key == "status" || key == "repo");
@@ -280,7 +281,7 @@ string pager(const Plan& p, int total) {
 const Params labels{
     {"repo", "Overlay"},   {"arch", "Architecture"}, {"flag", "USE flag"},           {"category", "Category"},
     {"dep", "Dependency"}, {"kind", "Issue type"},   {"maintenance", "Maintenance"}, {"source", "Source"},
-    {"cause", "Cause"},    {"outcome", "Outcome"}};
+    {"cause", "Cause"},    {"outcome", "Outcome"}, {"severity", "Severity"}};
 
 Query without_filter(const Plan& p, const string& key, const string& value) {
     auto args = p.args;
@@ -306,7 +307,7 @@ string chips(const Plan& p) {
         const bool exclude = key.starts_with("exclude_");
         const auto name = exclude ? key.substr(8) : key;
         if (key == "status" || !filter_visible(p, name) ||
-            (!exclude && (key == "kind" || key == "source" || key == "outcome")))
+            (!exclude && (key == "kind" || key == "source" || key == "severity" || key == "outcome")))
             continue;
         const auto text =
             labels.at(name) + " · " + escape(name == "cause" ? param(issue_causes, value, value) : value);
@@ -917,7 +918,8 @@ Reply issues(const Plan& p, const Registry& registry) {
                        {"invalid", "Invalid data"},
                        {"unavailable", "Unavailable"},
                        {"compatibility", "Compatibility"}};
-    std::map<string, int> by_type, by_outcome, by_source, by_overlay;
+    const auto severity = param(p.args, "severity");
+    std::map<string, int> by_type, by_outcome, by_source, by_overlay, by_severity;
     std::map<string, std::map<string, int>> by_cause;
     Params pkgcheck_labels;
     auto cause_link = [&](const string& origin, const string& value) {
@@ -947,6 +949,7 @@ Reply issues(const Plan& p, const Registry& registry) {
         }
         if (!maintenance_matches(p, registry, origin) || selected(p.args, "exclude_repo", origin) ||
             selected(p.args, "exclude_source", issue.source) || selected(p.args, "exclude_kind", type) ||
+            selected(p.args, "exclude_severity", issue.severity) ||
             selected(p.args, "exclude_cause", reason) || selected(p.args, "exclude_cause", bucket))
             continue;
         if (!q.empty() &&
@@ -960,15 +963,24 @@ Reply issues(const Plan& p, const Registry& registry) {
         const bool type_ok = kind.empty() || type == kind;
         const bool cause_ok = cause.empty() || reason == cause || bucket == cause;
         const bool outcome_ok = outcome.empty() || result == outcome;
-        if (type_ok && cause_ok && outcome_ok && (source.empty() || source == issue.source))
+        const bool source_ok = source.empty() || source == issue.source;
+        const bool severity_ok = severity.empty() || severity == issue.severity;
+        if (type_ok && cause_ok && outcome_ok && source_ok && severity_ok)
             ++by_overlay[origin];
         if (p.args.contains("repo") && !selected(p.args, "repo", origin))
             continue;
         if (type_ok && cause_ok && outcome_ok) {
-            ++by_source[""];
-            ++by_source[issue.source];
+            if (severity_ok) {
+                ++by_source[""];
+                ++by_source[issue.source];
+            }
+            if (source_ok) {
+                ++by_severity[""];
+                if (!issue.severity.empty())
+                    ++by_severity[issue.severity];
+            }
         }
-        if (!source.empty() && source != issue.source)
+        if (!source_ok || !severity_ok)
             continue;
         // Count alternatives with every other filter still applied.
         if (cause_ok && outcome_ok) {
@@ -1044,6 +1056,14 @@ Reply issues(const Plan& p, const Registry& registry) {
         s += "<p class=\"note\">Offline pkgcheck results are pending. Refresh this page later to see them.</p>";
     s += maintenance_filters(p) + facet("source", issue_sources, by_source, true) +
          facet("kind", types, by_type, true);
+    Params levels;
+    for (const auto& [level, _] : by_severity)
+        if (!level.empty())
+            levels.emplace(level, escape(level));
+    if (!severity.empty())
+        levels.emplace(severity, escape(severity));
+    if (!levels.empty())
+        s += facet("severity", levels, by_severity, true);
     for (const string group : {"internal", "pkgcheck", "pkgcraft"})
         if (by_cause.contains(group) || group == source)
             s += facet("cause", group == "pkgcheck" ? pkgcheck_labels : issue_causes, by_cause[group],

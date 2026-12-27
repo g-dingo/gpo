@@ -333,6 +333,21 @@ class IndexTests(unittest.TestCase):
             self.assertIn("MaintainerWithoutProxy", fetch("/issues?source=pkgcheck&cause=qa-maintainers")[0])
             self.assertNotIn("nonexistent package: dev-libs/ink", qa)
             self.assertIn("pkgcheck · error", qa)
+            self.assertIn('aria-label="Severity"', qa)
+            warnings = fetch("/issues?repo=gentoo&severity=warning&source=pkgcheck")[0]
+            self.assertIn('name="severity" value="warning"', warnings)
+            self.assertIn('severity=error&amp;source=pkgcheck', warnings)
+            self.assertIn("MaintainerWithoutProxy:", warnings)
+            self.assertNotIn("pkgcheck · error", warnings)
+            self.assertNotIn("pkgcheck · style", warnings)
+            style = fetch("/issues?source=pkgcheck&exclude_severity=warning&exclude_severity=error")[0]
+            self.assertIn("RedundantLongDescription:", style)
+            self.assertNotIn("pkgcheck · warning", style)
+            self.assertNotIn("pkgcheck · error", style)
+            self.assertIn("Remove exclusion for Severity · warning", style)
+            exact_level = fetch("/issues?severity=warning&cause=InvalidCopyright")[0]
+            self.assertIn("No matching issues", exact_level)
+            self.assertIn("severity=error", exact_level)
             self.assertIn('MaintainerWithoutProxy <span class="severity">warning</span>', qa)
             self.assertIn('cause=InvalidCopyright&amp;source=pkgcheck', qa)
             self.assertNotIn('cause=qa-style', qa)

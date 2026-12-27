@@ -475,7 +475,9 @@ and marks incomplete scans. Issue filters accept `source=pkgcheck`,
 The Issues sidebar accepts comma-separated overlay names for inclusion or exclusion.
 Selecting a pkgcheck result sets both filters, for example
 `source=pkgcheck&cause=RedundantVersion`. Each result shows its reported
-severity and count. Use `exclude_cause=UnstableOnly` to hide one result.
+severity and count. Select a level with `severity=error` or hide multiple levels
+with `exclude_severity=info,style`. Issues without a severity remain visible
+under All. Use `exclude_cause=UnstableOnly` to hide one result.
 Older grouped cause URLs remain usable.
 Publication still follows a successful
 index update. No commit checks run.

@@ -75,7 +75,7 @@ static const Params fields{
 static bool filter_key(const string& key) {
     return fields.contains(key) || (key.starts_with("exclude_") && fields.contains(key.substr(8))) ||
            key == "maintenance" || key == "exclude_maintenance" || key == "exclude_kind" ||
-           key == "exclude_source" || key == "exclude_cause";
+           key == "exclude_source" || key == "exclude_cause" || key == "exclude_severity";
 }
 
 string encode(string_view v) {
@@ -122,7 +122,7 @@ string access_target(string_view target) {
             auto pair = target.substr(0, end);
             auto key = pair.substr(0, pair.find('='));
             if (filter_key(string(key)) || key == "q" || key == "sort" || key == "kind" || key == "page" ||
-                key == "cause" || key == "outcome" || key == "cycle_arch" || key == "atom" ||
+                key == "cause" || key == "outcome" || key == "severity" || key == "cycle_arch" || key == "atom" ||
                 key == "download" || key == "source" || key == "status") {
                 out += first ? '?' : '&';
                 first = false;
@@ -376,7 +376,8 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
     std::erase_if(p.args, [&](const auto& arg) {
         if (arg.first == "arch")
             return selected(p.args, "exclude_arch", architecture(arg.second));
-        return (fields.contains(arg.first) || arg.first == "cause" || arg.first == "maintenance") &&
+        return (fields.contains(arg.first) || arg.first == "cause" || arg.first == "severity" ||
+                arg.first == "maintenance") &&
                selected(p.args, "exclude_" + arg.first, arg.second);
     });
     if (p.path == "/" && p.args.contains("cycle_arch")) {
@@ -450,6 +451,8 @@ std::expected<Plan, ClientError> parse_request(string_view target, const string&
                 return std::unexpected(ClientError(400, "Invalid issue type."));
             if (p.args.contains("cause") && !valid_filter("cause", param(p.args, "cause")))
                 return std::unexpected(ClientError(400, "Invalid issue cause."));
+            if (p.args.contains("severity") && !valid_filter("severity", param(p.args, "severity")))
+                return std::unexpected(ClientError(400, "Invalid issue severity."));
             if (p.args.contains("outcome") && !issue_outcomes.contains(param(p.args, "outcome")))
                 return std::unexpected(ClientError(400, "Invalid issue outcome."));
         }
